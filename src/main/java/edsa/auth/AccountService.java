@@ -42,7 +42,8 @@ public class AccountService {
         if (users.findByEmail(email).isPresent()) {
             throw new IllegalArgumentException("an account already exists for that address");
         }
-        users.create(email, encoder.encode(rawPassword), displayName, role, true);
+        String granted = AppUser.ADMIN.equals(role) || AppUser.SENIOR.equals(role) ? role : AppUser.PROFESSOR;
+        users.create(email, encoder.encode(rawPassword), displayName, granted, true);
     }
 
     /** What {@link #provisionAdministrator} had to do. */
@@ -55,7 +56,7 @@ public class AccountService {
      * Makes sure the configured administrator exists and can sign in.
      *
      * <p>Creating the first account only while the table is completely empty was too strict to
-     * be useful: once any account existed — a professor provisioned from a workbook, say — there
+     * be useful: once any account existed — a professor who registered, say — there
      * was no way to add an administrator or to recover one whose password had been lost, and
      * with a database that survives restarts that would be permanent. So this creates the
      * account when it is missing and otherwise puts the existing one back in working order.
@@ -86,8 +87,9 @@ public class AccountService {
         return users.findByEmail(email);
     }
 
+    /** Every account that has been approved, whether switched on or off. */
     public List<AppUser> all() {
-        return users.findAll();
+        return users.findAll().stream().filter(AppUser::isApproved).toList();
     }
 
     /**
@@ -99,6 +101,10 @@ public class AccountService {
     public void setActive(String email, boolean active) {
         AppUser user = users.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("no account for " + email));
+        if (!user.isApproved()) {
+            // Enabling a registration here would skip the approval that links it to its record.
+            throw new IllegalArgumentException("approve or reject that registration instead");
+        }
         if (!active && isLastActiveAdministrator(user)) {
             throw new IllegalArgumentException("this is the last active administrator");
         }

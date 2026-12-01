@@ -1,11 +1,7 @@
 package edsa.auth;
 
-import java.sql.Timestamp;
-import java.time.LocalDateTime;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -17,7 +13,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class UserRepository {
 
-    private static final String COLUMNS = "id, email, password_hash, display_name, role, active, faculty_id";
+    private static final String COLUMNS = "id, email, password_hash, display_name, role, active, faculty_id, "
+            + "status, claimed_faculty_id, claimed_department";
 
     private static final RowMapper<AppUser> MAPPER = (rs, row) -> new AppUser(
             rs.getLong("id"),
@@ -26,7 +23,10 @@ public class UserRepository {
             rs.getString("display_name"),
             rs.getString("role"),
             rs.getBoolean("active"),
-            rs.getString("faculty_id"));
+            rs.getString("faculty_id"),
+            rs.getString("status"),
+            rs.getString("claimed_faculty_id"),
+            rs.getString("claimed_department"));
 
     private final JdbcTemplate jdbc;
 
@@ -39,36 +39,42 @@ public class UserRepository {
         if (email == null || email.isBlank()) {
             return Optional.empty();
         }
-        try {
-            return Optional.ofNullable(jdbc.queryForObject(
-                    "SELECT " + COLUMNS + " FROM app_user WHERE LOWER(email) = ?",
-                    MAPPER, email.trim().toLowerCase()));
-        } catch (EmptyResultDataAccessException unknown) {
-            return Optional.empty();
-        }
+        return first("SELECT " + COLUMNS + " FROM app_user WHERE LOWER(email) = ?", email.trim().toLowerCase());
     }
 
-    /** Looks an account up by the faculty record it was provisioned from. */
+    public Optional<AppUser> findById(long id) {
+        return first("SELECT " + COLUMNS + " FROM app_user WHERE id = ?", id);
+    }
+
+    /** The approved account linked to a faculty record. */
     public Optional<AppUser> findByFacultyId(String facultyId) {
         if (facultyId == null || facultyId.isBlank()) {
             return Optional.empty();
         }
+        return first("SELECT " + COLUMNS + " FROM app_user WHERE faculty_id = ?", facultyId.trim());
+    }
+
+    /** A registration still waiting for a decision that claims this faculty id. */
+    public Optional<AppUser> pendingClaimOf(String facultyId) {
+        return first("SELECT " + COLUMNS + " FROM app_user WHERE status = 'PENDING' AND UPPER(claimed_faculty_id) = ?",
+                facultyId.trim().toUpperCase());
+    }
+
+    private Optional<AppUser> first(String sql, Object argument) {
         try {
-            return Optional.ofNullable(jdbc.queryForObject(
-                    "SELECT " + COLUMNS + " FROM app_user WHERE faculty_id = ?", MAPPER, facultyId.trim()));
+            return Optional.ofNullable(jdbc.queryForObject(sql, MAPPER, argument));
         } catch (EmptyResultDataAccessException unknown) {
             return Optional.empty();
         }
     }
 
-    /** The faculty records that already have an account, so provisioning can skip them. */
-    public Set<String> facultyIdsWithAccounts() {
-        return new LinkedHashSet<>(jdbc.queryForList(
-                "SELECT faculty_id FROM app_user WHERE faculty_id IS NOT NULL", String.class));
-    }
-
     public List<AppUser> findAll() {
         return jdbc.query("SELECT " + COLUMNS + " FROM app_user ORDER BY email", MAPPER);
+    }
+
+    public List<AppUser> withStatus(String status) {
+        return jdbc.query("SELECT " + COLUMNS + " FROM app_user WHERE status = ? ORDER BY created_at, id",
+                MAPPER, status);
     }
 
     public long count() {
@@ -77,71 +83,60 @@ public class UserRepository {
     }
 
     /**
-     * Creates an account from an already-hashed password.
+     * Creates an approved account from an already-hashed password.
      *
      * @throws DuplicateKeyException when the address is taken
      */
     public void create(String email, String passwordHash, String displayName, String role, boolean active) {
-        jdbc.update("INSERT INTO app_user (email, password_hash, display_name, role, active) VALUES (?, ?, ?, ?, ?)",
+        jdbc.update("INSERT INTO app_user (email, password_hash, display_name, role, active, status) "
+                        + "VALUES (?, ?, ?, ?, ?, 'APPROVED')",
                 email.trim().toLowerCase(), passwordHash, displayName, role, active);
     }
 
     /**
-     * Creates a professor's account that cannot yet be signed into.
+     * Stores a self-registration: switched off and pending until an administrator decides.
      *
-     * <p>It is stored disabled, with a password hash nobody holds the password for and the
-     * hash of a single-use activation secret. Setting a password through the activation link
-     * is what enables it.
-     *
-     * @throws DuplicateKeyException when the address or the faculty record is already taken
+     * @throws DuplicateKeyException when the address is taken
      */
-    public void createAwaitingActivation(String email, String unusablePasswordHash, String displayName,
-                                         String facultyId, String activationHash, LocalDateTime expiresAt) {
-        jdbc.update("INSERT INTO app_user (email, password_hash, display_name, role, active, faculty_id, "
-                        + "activation_hash, activation_expires_at) VALUES (?, ?, ?, ?, FALSE, ?, ?, ?)",
-                email.trim().toLowerCase(), unusablePasswordHash, displayName, AppUser.PROFESSOR,
-                facultyId.trim(), activationHash, Timestamp.valueOf(expiresAt));
+    public void createRegistration(String email, String passwordHash, String displayName,
+                                   String claimedFacultyId, String claimedDepartment) {
+        jdbc.update("INSERT INTO app_user (email, password_hash, display_name, role, active, status, "
+                        + "claimed_faculty_id, claimed_department) VALUES (?, ?, ?, 'PROFESSOR', FALSE, 'PENDING', ?, ?)",
+                email.trim().toLowerCase(), passwordHash, displayName, claimedFacultyId, claimedDepartment);
     }
 
-    /** The activation secret's hash and expiry for one account, for verifying a link. */
-    Optional<PendingActivation> pendingActivation(long accountId) {
-        try {
-            return Optional.ofNullable(jdbc.queryForObject(
-                    "SELECT id, email, display_name, activation_hash, activation_expires_at "
-                            + "FROM app_user WHERE id = ?",
-                    (rs, row) -> new PendingActivation(rs.getLong("id"), rs.getString("email"),
-                            rs.getString("display_name"), rs.getString("activation_hash"),
-                            rs.getTimestamp("activation_expires_at") == null ? null
-                                    : rs.getTimestamp("activation_expires_at").toLocalDateTime()),
-                    accountId));
-        } catch (EmptyResultDataAccessException unknown) {
-            return Optional.empty();
-        }
+    /** Puts a rejected registration back in the queue with the details given this time. */
+    public boolean reopenRegistration(long id, String passwordHash, String displayName,
+                                      String claimedFacultyId, String claimedDepartment) {
+        return jdbc.update("UPDATE app_user SET password_hash = ?, display_name = ?, claimed_faculty_id = ?, "
+                        + "claimed_department = ?, status = 'PENDING', active = FALSE, role = 'PROFESSOR' "
+                        + "WHERE id = ? AND status = 'REJECTED'",
+                passwordHash, displayName, claimedFacultyId, claimedDepartment, id) == 1;
     }
 
     /**
-     * Sets the password its owner chose and enables the account, clearing the activation
-     * secret so the link cannot be used a second time.
+     * Approves a pending registration, linking it to its faculty record and enabling it.
      *
-     * @return true when the account was still awaiting activation
+     * @return false when it was no longer pending
+     * @throws DuplicateKeyException when another account is already linked to that record
      */
-    boolean activate(long accountId, String passwordHash) {
-        return jdbc.update("UPDATE app_user SET password_hash = ?, active = TRUE, activation_hash = NULL, "
-                        + "activation_expires_at = NULL WHERE id = ? AND activation_hash IS NOT NULL",
-                passwordHash, accountId) == 1;
+    public boolean approve(long id, String facultyId, String role) {
+        return jdbc.update("UPDATE app_user SET status = 'APPROVED', active = TRUE, faculty_id = ?, role = ? "
+                + "WHERE id = ? AND status = 'PENDING'", facultyId, role, id) == 1;
+    }
+
+    /** @return false when it was no longer pending */
+    public boolean reject(long id) {
+        return jdbc.update("UPDATE app_user SET status = 'REJECTED', active = FALSE "
+                + "WHERE id = ? AND status = 'PENDING'", id) == 1;
     }
 
     /**
-     * Puts the configured administrator back in working order: a known password, enabled, and
-     * holding the administrator role.
-     *
-     * <p>Any half-finished activation is cleared at the same time, so an address that was
-     * provisioned as a professor and is now being made the administrator does not leave a
-     * usable activation link behind.
+     * Puts the configured administrator back in working order: a known password, enabled,
+     * approved and holding the administrator role.
      */
     public void resetAdministrator(String email, String passwordHash) {
-        jdbc.update("UPDATE app_user SET password_hash = ?, active = TRUE, role = ?, "
-                        + "activation_hash = NULL, activation_expires_at = NULL "
+        jdbc.update("UPDATE app_user SET password_hash = ?, active = TRUE, role = ?, status = 'APPROVED' "
                         + "WHERE LOWER(email) = ?",
                 passwordHash, AppUser.ADMIN, email.trim().toLowerCase());
     }

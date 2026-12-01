@@ -48,7 +48,10 @@ public class DisruptionController {
         model.addAttribute("hasPlan", workspace.hasPlan());
         model.addAttribute("mode", workspace.mode());
         model.addAttribute("now", LocalDateTime.now());
-        model.addAttribute("requests", leave.requests());
+        // Faculty see their own requests only; other people's leave and reasons are the office's.
+        String ownFacultyId = actor.administrator() ? null : leave.linkedFacultyId(actor.email()).orElse(null);
+        model.addAttribute("requests", actor.administrator() ? leave.requests() : leave.requests().stream()
+                .filter(request -> request.facultyId().equals(ownFacultyId)).toList());
         model.addAttribute("defaultDeadline", leave.defaultDeadline().withSecond(0).withNano(0));
 
         // An administrator picks anybody; everybody else may only report their own absence,

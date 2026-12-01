@@ -123,7 +123,7 @@ class SeatingMatrixTest {
     void theWorkbookIsGeneratedAndCanBeReopened() {
         assertTrue(workbook.length > 0);
         try (Workbook book = open()) {
-            assertEquals(4, book.getNumberOfSheets());
+            assertEquals(6, book.getNumberOfSheets());
         } catch (Exception e) {
             throw new AssertionError("the generated workbook is not readable", e);
         }
@@ -136,6 +136,8 @@ class SeatingMatrixTest {
             assertNotNull(book.getSheet("Seating Matrix"));
             assertNotNull(book.getSheet("Seating"));
             assertNotNull(book.getSheet("Duties"));
+            assertNotNull(book.getSheet("Workload"));
+            assertNotNull(book.getSheet("Credits"));
         } catch (Exception e) {
             throw new AssertionError(e);
         }

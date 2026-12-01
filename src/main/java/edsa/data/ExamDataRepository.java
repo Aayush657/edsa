@@ -84,9 +84,9 @@ public class ExamDataRepository {
      * is not invigilating this session still needs to be able to sign in.
      */
     public List<FacultyContact> facultyContacts() {
-        return jdbc.query("SELECT id, name, email, department FROM faculty ORDER BY id",
+        return jdbc.query("SELECT id, name, email, department, post FROM faculty ORDER BY id",
                 (rs, row) -> new FacultyContact(rs.getString("id"), rs.getString("name"),
-                        rs.getString("email"), rs.getString("department")));
+                        rs.getString("email"), rs.getString("department"), rs.getString("post")));
     }
 
     public boolean hasData() {

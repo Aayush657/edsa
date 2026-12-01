@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 @Controller
 public class LoginController {
 
-    private static final String REFUSED = "Email or password is incorrect";
+    private static final String REFUSED =
+            "Email or password is incorrect, or the account has not been approved yet";
 
     /**
      * Shown after a run of failures. It says nothing about whether the address exists, and
@@ -34,6 +35,7 @@ public class LoginController {
                              @RequestParam(required = false) String loggedOut,
                              @RequestParam(required = false) String throttled,
                              @RequestParam(required = false) String disabled,
+                             @RequestParam(required = false) String registered,
                              Model model) {
         if (error != null) {
             model.addAttribute("error", REFUSED);
@@ -43,6 +45,10 @@ public class LoginController {
         }
         if (loggedOut != null) {
             model.addAttribute("notice", "You have been signed out");
+        }
+        if (registered != null) {
+            model.addAttribute("notice", "Registration received. You can sign in once the examination "
+                    + "office approves it.");
         }
         if (disabled != null) {
             // Only ever reached by somebody whose own session was just ended, so naming the

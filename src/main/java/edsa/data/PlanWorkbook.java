@@ -61,7 +61,20 @@ public final class PlanWorkbook {
     private PlanWorkbook() {
     }
 
+    /** One teacher's workload credits, as the Credits sheet lists them. */
+    public record CreditRow(String facultyId, String name, String department, String post, int duties,
+                            int covered, int missed, String credits, String awaitingVerification, int leaveCredits) {
+    }
+
     public static byte[] write(ExamPlan plan) {
+        return write(plan, List.of());
+    }
+
+    /**
+     * The administrative workbook: timetable, room-by-room seating, student seating, invigilation
+     * duties, each invigilator's workload, and their workload credits.
+     */
+    public static byte[] write(ExamPlan plan, List<CreditRow> credits) {
         try (Workbook book = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             WorkbookStyles styles = new WorkbookStyles(book);
 
@@ -69,6 +82,8 @@ public final class PlanWorkbook {
             seatingMatrix(book, styles, plan);
             seating(book, styles, plan);
             duties(book, styles, plan);
+            workload(book, styles, plan);
+            credits(book, styles, credits);
 
             book.write(out);
             return out.toByteArray();
@@ -287,6 +302,47 @@ public final class PlanWorkbook {
         }
         widths(sheet, 10, 18 * 256);
         finishTable(sheet, rowIndex - 1, 10);
+    }
+
+    // ── Workload ──────────────────────────────────────────────────────────────────────────
+
+    /** One row per invigilator: their post and how many duties the plan gives them. */
+    private static void workload(Workbook book, WorkbookStyles styles, ExamPlan plan) {
+        Sheet sheet = book.createSheet("Workload");
+        headerRow(sheet, styles, List.of("Faculty ID", "Name", "Department", "Post", "Duties", "Papers"));
+        int rowIndex = 1;
+        for (Workload workload : plan.workloads()) {
+            Row row = sheet.createRow(rowIndex++);
+            write(row, styles, workload.member().getId(), workload.member().getName(),
+                    workload.member().getDepartment(), workload.member().getPostLabel(),
+                    String.valueOf(workload.duties()),
+                    String.join(", ", workload.slots().stream().map(ExamSlot::getPaperCode).toList()));
+        }
+        widths(sheet, 6, 20 * 256);
+        finishTable(sheet, rowIndex - 1, 6);
+    }
+
+    // ── Credits ───────────────────────────────────────────────────────────────────────────
+
+    /** Additional-duty credits and leave-credit balances. Only verified credits count. */
+    private static void credits(Workbook book, WorkbookStyles styles, List<CreditRow> credits) {
+        Sheet sheet = book.createSheet("Credits");
+        headerRow(sheet, styles, List.of("Faculty ID", "Name", "Department", "Post", "Duties", "Extra duties",
+                "Missed", "Verified credits", "Awaiting verification", "Leave credits"));
+        int rowIndex = 1;
+        for (CreditRow credit : credits) {
+            Row row = sheet.createRow(rowIndex++);
+            write(row, styles, credit.facultyId(), credit.name(), nullToDash(credit.department()),
+                    nullToDash(credit.post()), String.valueOf(credit.duties()), String.valueOf(credit.covered()),
+                    String.valueOf(credit.missed()), credit.credits(), credit.awaitingVerification(),
+                    String.valueOf(credit.leaveCredits()));
+        }
+        widths(sheet, 10, 18 * 256);
+        finishTable(sheet, rowIndex - 1, 10);
+    }
+
+    private static String nullToDash(String value) {
+        return value == null ? "—" : value;
     }
 
     // ── Shared plumbing ───────────────────────────────────────────────────────────────────

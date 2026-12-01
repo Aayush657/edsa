@@ -37,14 +37,14 @@ import jakarta.servlet.http.HttpServletResponse;
  * Real authentication: accounts come from the database and passwords are checked against a
  * BCrypt hash.
  *
- * <p>Everything is protected except the login page and the stylesheet. CSRF protection is on
+ * <p>Everything is protected except the login and registration pages and the stylesheet. CSRF protection is on
  * for every state-changing request, the session id is replaced on login so a fixed session
  * cannot be reused, and logging out invalidates the session and clears its cookie, which is
  * what stops the browser's back button reaching a protected page afterwards.
  *
  * <p>A run of failed sign-ins earns a short pause rather than a lockout
- * ({@link LoginAttempts}), and no page sends a Referer header, so an activation link cannot
- * leak its secret to the font service the stylesheet comes from.
+ * ({@link LoginAttempts}), and no page sends a Referer header to the font service the
+ * stylesheet comes from.
  */
 @Configuration
 @EnableWebSecurity
@@ -134,11 +134,12 @@ public class SecurityConfig {
                 .addFilterBefore(accountStatus, AuthorizationFilter.class)
                 .authenticationManager(authenticationManager)
                 .authorizeHttpRequests(requests -> requests
-                        // /activate is open by design: an account awaiting activation cannot
-                        // sign in, so its owner has no other way to set a password. The
-                        // link's random single-use secret is the credential.
-                        .requestMatchers("/login", "/activate", "/css/**", "/favicon.ico", "/error").permitAll()
-                        .requestMatchers("/users/**", "/users", "/points").hasRole("ADMIN")
+                        // /register is open by design: a professor without an account has no
+                        // other way in, and what it creates cannot sign in until approved.
+                        .requestMatchers("/login", "/register", "/css/**", "/favicon.ico", "/error").permitAll()
+                        // Pages and downloads holding everybody's details are the office's alone.
+                        .requestMatchers("/users/**", "/users", "/points", "/points/**",
+                                "/exam-plan.xlsx", "/seating-plan.csv").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .formLogin(login -> login
                         .loginPage("/login")
@@ -160,9 +161,8 @@ public class SecurityConfig {
                 .headers(headers -> headers
                         .cacheControl(cache -> {
                         })
-                        // The activation link carries its secret in the query string, and every
-                        // page loads a stylesheet from a font service. Without this the browser
-                        // would hand that whole URL to the font service in the Referer header.
+                        // Every page loads a stylesheet from a font service. Without this the
+                        // browser would hand each page's URL to that service in the Referer header.
                         .referrerPolicy(referrer -> referrer
                                 .policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)));
         return http.build();

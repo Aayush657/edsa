@@ -1,6 +1,7 @@
 package edsa.web;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -129,13 +130,22 @@ class DisruptionPageTest {
     }
 
     @Test
-    @WithMockUser(username = "prof@thapar.edu")
+    @WithMockUser(username = "boss@thapar.edu", roles = "ADMIN")
     void aPendingRequestIsShownAsAwaitingConfirmation() throws Exception {
         recordWholeSession(someoneOnDuty());
 
         mvc.perform(get("/disruption"))
                 .andExpect(content().string(containsString("Leave requests")))
                 .andExpect(content().string(containsString("Pending")));
+    }
+
+    @Test
+    @WithMockUser(username = "prof@thapar.edu")
+    void aProfessorDoesNotSeeAColleaguesLeaveRequest() throws Exception {
+        recordWholeSession(someoneOnDuty());
+
+        mvc.perform(get("/disruption"))
+                .andExpect(content().string(not(containsString("Leave requests"))));
     }
 
     @Test

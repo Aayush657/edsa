@@ -89,7 +89,7 @@ public final class AbsenceRepairer {
     }
 
     /** True when the absent invigilator was the room's only Professor, so only a Professor may replace them. */
-    private static boolean leavesNoProfessor(ExamPlan plan, Assignment duty, String absentFacultyId) {
+    static boolean leavesNoProfessor(ExamPlan plan, Assignment duty, String absentFacultyId) {
         return plan.duties().forSlot(duty.slotId()).stream()
                 .filter(other -> other.roomId().equals(duty.roomId()) && !other.facultyId().equals(absentFacultyId))
                 .map(other -> plan.data().facultyMember(other.facultyId()))

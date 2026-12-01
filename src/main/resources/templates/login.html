@@ -7,7 +7,7 @@
     <div class="signin__card card">
         <p class="label">Examination office</p>
         <h1 class="signin__title">Sign in</h1>
-        <p class="signin__lead">Use the account the examination office issued you.</p>
+        <p class="signin__lead">Sign in with your approved faculty or administrator account.</p>
 
         <form method="post" th:action="@{/login}" novalidate>
             <p class="field__error" th:if="${error}" th:text="${error}">Email or password is incorrect</p>
@@ -28,6 +28,7 @@
 
             <button class="button button--full" type="submit">Sign in</button>
         </form>
+        <p class="signin__alt">New faculty member? <a th:href="@{/register}">Register for an account</a></p>
     </div>
 </main>
 

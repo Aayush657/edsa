@@ -3,9 +3,11 @@ package edsa.web;
 import edsa.core.ExamData;
 import edsa.core.ExamMode;
 import edsa.core.ExamPlanner;
+import edsa.core.ExamTiming;
 import edsa.core.PlanningResult;
 import edsa.core.RepairResult;
 import edsa.core.SchedulingConfig;
+import edsa.data.ExamTimingRepository;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +25,7 @@ import org.springframework.stereotype.Component;
 public class Workspace {
 
     private final ExamPlanner planner;
+    private final ExamTimingRepository timings;
 
     private ExamData data;
     private String source;
@@ -30,8 +33,17 @@ public class Workspace {
     private PlanningResult result;
     private RepairResult lastRepair;
 
-    public Workspace(ExamPlanner planner) {
+    public Workspace(ExamPlanner planner, ExamTimingRepository timings) {
         this.planner = planner;
+        this.timings = timings;
+    }
+
+    /**
+     * Plans the loaded data under the current mode, with the exam timings set or approved on the
+     * Exam timings page taking the place of the workbook's own dates and times.
+     */
+    private PlanningResult plan() {
+        return planner.plan(ExamTiming.applyAll(data, mode, timings.inForce(mode)), mode);
     }
 
     /** Loading data plans it straight away, so exams arrive already scheduled and staffed. */
@@ -43,7 +55,7 @@ public class Workspace {
     public synchronized void setData(ExamData data, String source) {
         this.data = data;
         this.source = data == null ? null : source;
-        this.result = data == null ? null : planner.plan(data, mode);
+        this.result = data == null ? null : plan();
         this.lastRepair = null;
     }
 
@@ -56,7 +68,7 @@ public class Workspace {
     public synchronized void setMode(ExamMode mode) {
         if (this.mode != mode) {
             this.mode = mode;
-            this.result = data == null ? null : planner.plan(data, mode);
+            this.result = data == null ? null : plan();
             this.lastRepair = null;
         }
     }
@@ -83,7 +95,7 @@ public class Workspace {
 
     /** Plans the loaded data under the current mode, replacing any earlier plan and repair. */
     public synchronized PlanningResult compute() {
-        result = planner.plan(data, mode);
+        result = plan();
         lastRepair = null;
         return result;
     }

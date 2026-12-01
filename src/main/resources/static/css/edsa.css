@@ -1111,6 +1111,13 @@ button.session__logout:hover {
     font-size: 14px;
 }
 
+.signin__alt {
+    margin: 20px 0 0;
+    color: var(--ink-500);
+    font-size: 14px;
+    text-align: center;
+}
+
 .field + .field {
     margin-top: 20px;
 }
@@ -1486,4 +1493,32 @@ button.session__logout:hover {
     clip: rect(0 0 0 0);
     white-space: nowrap;
     border: 0;
+}
+
+/* ---------- Inline decisions (registrations, proposals, offers, credits) ---------- */
+
+.decide {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin: 0 0 6px;
+}
+
+.input--small {
+    width: auto;
+    padding: 5px 8px;
+    font-size: 13px;
+}
+
+.points__summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 40px;
+    margin-bottom: 18px;
+}
+
+.points__summary > div {
+    display: flex;
+    flex-direction: column;
 }

@@ -102,21 +102,17 @@ class AdministratorProvisioningTest {
     }
 
     @Test
-    void anAccountThatWasAProfessorIsPromotedAndItsActivationLinkIsKilled() {
-        jdbc.update("INSERT INTO app_user (email, password_hash, display_name, role, active, "
-                + "faculty_id, activation_hash, activation_expires_at) "
-                + "VALUES (?, 'unusable', 'Dr Example', 'PROFESSOR', FALSE, 'F01', 'a-hash', "
-                + "DATEADD('DAY', 7, CURRENT_TIMESTAMP))", EMAIL);
+    void aPendingRegistrationMadeTheAdministratorIsApprovedAndCanSignIn() {
+        jdbc.update("INSERT INTO app_user (email, password_hash, display_name, role, active, status, "
+                + "claimed_faculty_id) VALUES (?, 'unusable', 'Dr Example', 'PROFESSOR', FALSE, 'PENDING', 'F01')",
+                EMAIL);
 
         accounts.provisionAdministrator(EMAIL, PASSWORD, "The Office");
 
         AppUser after = accounts.find(EMAIL).orElseThrow();
         assertEquals("ADMIN", after.role());
         assertTrue(after.active());
-        assertEquals(0, jdbc.queryForObject(
-                "SELECT COUNT(*) FROM app_user WHERE LOWER(email) = ? AND activation_hash IS NOT NULL",
-                Integer.class, EMAIL),
-                "a half-finished activation must not be left usable on an administrator account");
+        assertTrue(after.isApproved(), "a configured administrator must never be left awaiting approval");
     }
 
     @Test

@@ -2,6 +2,7 @@ package edsa.web;
 
 import edsa.core.Absence;
 import edsa.core.AbsenceWindow;
+import edsa.core.CreditRules;
 import edsa.core.DutyPoint;
 import edsa.core.ExamPlan;
 import edsa.core.Faculty;
@@ -44,15 +45,17 @@ public class LeaveWorkflow {
     private final LeaveProperties properties;
     private final AccountService accounts;
     private final DutyPointRepository points;
+    private final CreditRules credits;
     private final AbsenceRepairer repairer = new AbsenceRepairer();
 
-    public LeaveWorkflow(LeaveRequestRepository requests, Workspace workspace,
-                         LeaveProperties properties, AccountService accounts, DutyPointRepository points) {
+    public LeaveWorkflow(LeaveRequestRepository requests, Workspace workspace, LeaveProperties properties,
+                         AccountService accounts, DutyPointRepository points, CreditRules credits) {
         this.requests = requests;
         this.workspace = workspace;
         this.properties = properties;
         this.accounts = accounts;
         this.points = points;
+        this.credits = credits;
     }
 
     /**
@@ -200,13 +203,18 @@ public class LeaveWorkflow {
                 decidedBy, summarise(repair))) {
             throw new IllegalArgumentException("That request has already been decided");
         }
-        // In the same transaction: the points stand or fall with the confirmation itself.
-        points.record(id, DutyPoint.earnedBy(plan, request.window(), repair));
+        // In the same transaction: the credits stand or fall with the confirmation itself.
+        points.record(id, DutyPoint.earnedBy(plan, request.window(), repair, credits));
 
         if (repair.changedAnything() || !repair.isComplete()) {
             workspace.applyRepair(repair);
         }
         return mustFind(id);
+    }
+
+    /** Everybody on confirmed leave. */
+    public List<Absence> confirmedAbsences() {
+        return requests.confirmedAbsences();
     }
 
     /** Everyone else already known to be away, so a room is not handed to another absentee. */

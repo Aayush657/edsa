@@ -37,28 +37,60 @@ class PlanExportTest {
     @Autowired
     private Workspace workspace;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     @Test
-    @WithMockUser(username = "professor@thapar.edu", roles = "PROFESSOR")
-    void theDownloadHasATimetableMatrixSeatingAndDutiesSheet() throws Exception {
+    @WithMockUser(username = "boss@thapar.edu", roles = "ADMIN")
+    void theAdministrativeWorkbookHasEverySheetTheOfficeNeeds() throws Exception {
         workspace.setData(SampleData.load());
+        jdbc.update("DELETE FROM duty_point");
+        jdbc.update("INSERT INTO duty_point (faculty_id, faculty_name, points, kind, status, duty_key, reason) "
+                + "VALUES ('F02', 'Dr. Anil Kulkarni', 1.5, 'EMERGENCY', 'VERIFIED', 'DUTY:E1:R101', 'Emergency cover')");
 
         byte[] body = mvc.perform(get("/exam-plan.xlsx"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray();
 
         try (XSSFWorkbook book = new XSSFWorkbook(new ByteArrayInputStream(body))) {
-            assertEquals(4, book.getNumberOfSheets(), "Timetable, Seating Matrix, Seating, Duties");
-            assertTrue(book.getSheet("Timetable").getLastRowNum() > 0);
-            assertTrue(book.getSheet("Seating Matrix").getLastRowNum() > 0);
-            assertTrue(book.getSheet("Seating").getLastRowNum() > 0);
-            assertTrue(book.getSheet("Duties").getLastRowNum() > 0);
+            assertEquals(6, book.getNumberOfSheets(), "Timetable, Seating Matrix, Seating, Duties, Workload, Credits");
+            for (String sheet : java.util.List.of("Timetable", "Seating Matrix", "Seating", "Duties", "Workload", "Credits")) {
+                assertTrue(book.getSheet(sheet).getLastRowNum() > 0, sheet + " has rows");
+            }
             assertEquals("Exam", book.getSheet("Timetable").getRow(0).getCell(0).getStringCellValue());
             assertEquals("Student", book.getSheet("Seating").getRow(0).getCell(10).getStringCellValue());
+            assertEquals("Leave credits", book.getSheet("Credits").getRow(0).getCell(9).getStringCellValue());
+
+            boolean creditListed = false;
+            for (org.apache.poi.ss.usermodel.Row row : book.getSheet("Credits")) {
+                creditListed |= "F02".equals(row.getCell(0).getStringCellValue())
+                        && "+1.5".equals(row.getCell(7).getStringCellValue());
+            }
+            assertTrue(creditListed, "F02's verified emergency-cover credit is in the Credits sheet");
+        } finally {
+            jdbc.update("DELETE FROM duty_point");
         }
     }
 
     @Test
     @WithMockUser(username = "professor@thapar.edu", roles = "PROFESSOR")
+    void aProfessorCannotDownloadTheAdministrativeWorkbookOrTheSeatingList() throws Exception {
+        workspace.setData(SampleData.load());
+
+        mvc.perform(get("/exam-plan.xlsx")).andExpect(status().isForbidden());
+        mvc.perform(get("/seating-plan.csv")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "senior@thapar.edu", roles = "SENIOR")
+    void seniorFacultyCannotDownloadItEither() throws Exception {
+        workspace.setData(SampleData.load());
+
+        mvc.perform(get("/exam-plan.xlsx")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "boss@thapar.edu", roles = "ADMIN")
     void theDownloadIsRefusedBeforeAnythingIsPlanned() throws Exception {
         workspace.setData(null);
 

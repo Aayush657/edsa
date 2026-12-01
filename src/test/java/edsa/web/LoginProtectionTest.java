@@ -148,8 +148,8 @@ class LoginProtectionTest {
     // ── Activation token exposure ────────────────────────────────────────────────────────
 
     @Test
-    void noPageSendsAReferrerSoAnActivationLinkCannotLeakItsSecret() throws Exception {
-        mvc.perform(get("/activate").param("token", "1.some-secret"))
+    void theOpenRegistrationPageSendsNoReferrerEither() throws Exception {
+        mvc.perform(get("/register"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Referrer-Policy", "no-referrer"));
     }

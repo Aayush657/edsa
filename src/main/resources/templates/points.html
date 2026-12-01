@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org"
-      th:replace="~{layout :: page('Points', 'points', ~{:: main})}">
+      th:replace="~{layout :: page('Credits', 'points', ~{:: main})}">
 <body>
 
 <main th:fragment="main">
@@ -9,13 +9,18 @@
         <div class="page__head">
             <div>
                 <p class="label">Administration</p>
-                <h1 class="page__title">Duty points</h1>
+                <h1 class="page__title">Workload credits</h1>
             </div>
             <p class="page__aside">
-                <span class="badge badge--fail">−1</span> each duty missed through a confirmed absence
-                &nbsp; <span class="badge badge--pass">+1</span> each duty covered for a colleague
+                Regular duty 0 · extra duty <span class="badge badge--pass" th:text="${voluntaryLabel}">+1</span>
+                · emergency cover <span class="badge badge--pass" th:text="${emergencyLabel}">+1.5</span>
+                · missed duty <span class="badge badge--fail" th:text="${missedLabel}">−1</span>
+                · <span th:text="${perLeaveLabel}">5</span> credits = 1 leave credit
             </p>
         </div>
+
+        <p class="notice notice--error" th:if="${error}" th:text="${error}">Something went wrong</p>
+        <p class="notice notice--success" th:if="${notice}" th:text="${notice}">Done</p>
 
         <section class="card empty" th:if="${#lists.isEmpty(teachers)}">
             <h2 class="empty__title">No teachers yet</h2>
@@ -42,7 +47,9 @@
                         <th class="is-numeric">Duties</th>
                         <th class="is-numeric">Covered</th>
                         <th class="is-numeric">Missed</th>
-                        <th class="is-numeric">Points</th>
+                        <th class="is-numeric">Credits</th>
+                        <th class="is-numeric">Awaiting</th>
+                        <th class="is-numeric">Leave credits</th>
                     </tr>
                     </thead>
                     <tbody>
@@ -63,6 +70,44 @@
                                   th:classappend="${teacher.points() > 0} ? 'is-up' : (${teacher.points() < 0} ? 'is-down' : '')"
                                   th:text="${teacher.signedPoints()}">0</span>
                         </td>
+                        <td class="is-numeric" th:text="${teacher.pendingLabel()}">0</td>
+                        <td class="is-numeric" th:text="${teacher.leaveCredits()}">0</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="panel" th:unless="${#lists.isEmpty(redemptions)}">
+            <div class="panel__head">
+                <h2 class="panel__title">Leave-credit requests</h2>
+                <span class="label">Approving records a leave credit; it grants no leave by itself</span>
+            </div>
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                    <tr><th>#</th><th>Teacher</th><th class="is-numeric">Credits</th><th>Requested</th><th>Status</th></tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="request : ${redemptions}">
+                        <td class="mono" th:text="${request.id()}">1</td>
+                        <td><span th:text="${request.facultyName()}">Dr Name</span>
+                            <span class="code" th:text="${request.facultyId()}">F01</span></td>
+                        <td class="is-numeric" th:text="${request.creditsLabel()}">5</td>
+                        <td class="mono" th:text="${#temporals.format(request.requestedAt(), 'yyyy-MM-dd HH:mm')}">2026-12-01 10:00</td>
+                        <td>
+                            <th:block th:if="${request.isPending()}">
+                                <form class="decide" method="post" th:action="@{/points/redemptions/{id}/approve(id=${request.id()})}">
+                                    <button class="button button--small" type="submit">Approve</button>
+                                </form>
+                                <form method="post" th:action="@{/points/redemptions/{id}/reject(id=${request.id()})}">
+                                    <button class="button button--quiet button--small" type="submit">Reject</button>
+                                </form>
+                            </th:block>
+                            <span class="badge" th:unless="${request.isPending()}"
+                                  th:classappend="${request.status() == 'APPROVED'} ? 'badge--pass' : 'badge--fail'"
+                                  th:text="${request.status() == 'APPROVED'} ? 'Approved' : 'Rejected'">Approved</span>
+                        </td>
                     </tr>
                     </tbody>
                 </table>
@@ -75,8 +120,9 @@
                 <span class="label"><span class="mono" th:text="${#lists.size(history)}">0</span> entries · newest first</span>
             </div>
             <p class="panel__footnote" th:if="${#lists.isEmpty(history)}">
-                Nothing yet. Points are recorded when an absence is confirmed on
-                <a th:href="@{/disruption}">Disruption</a>.
+                Nothing yet. Credits are recorded when an absence is confirmed on
+                <a th:href="@{/disruption}">Disruption</a> and when a duty handover is approved on
+                <a th:href="@{/workloads}">Workloads</a>.
             </p>
             <div class="table-wrap" th:unless="${#lists.isEmpty(history)}">
                 <table class="table">
@@ -84,9 +130,10 @@
                     <tr>
                         <th>When</th>
                         <th>Teacher</th>
-                        <th>Points</th>
+                        <th>Credits</th>
                         <th>What happened</th>
                         <th class="is-numeric">Absence</th>
+                        <th>Verified</th>
                     </tr>
                     </thead>
                     <tbody>
@@ -97,11 +144,19 @@
                             <span class="code" th:text="${entry.facultyId()}">F01</span>
                         </td>
                         <td>
-                            <span class="badge" th:classappend="${entry.points() > 0} ? 'badge--pass' : 'badge--fail'"
+                            <span class="badge" th:classappend="${entry.points().signum() > 0} ? 'badge--pass' : 'badge--fail'"
                                   th:text="${entry.signed()}">−1</span>
                         </td>
-                        <td class="is-primary" th:text="${entry.reason()}">Missed CS301 in R101</td>
+                        <td class="is-primary"><span th:text="${entry.kindLabel()}">Missed</span>
+                            <p class="leave-reason" th:text="${entry.reason()}">Missed CS301 in R101</p></td>
                         <td class="is-numeric mono" th:text="${entry.leaveRequestId() != null} ? '#' + ${entry.leaveRequestId()} : '—'">#1</td>
+                        <td>
+                            <form method="post" th:action="@{/points/entries/{id}/verify(id=${entry.id()})}" th:if="${entry.isPending()}"
+                                  data-confirm="Verify that this duty was done? Its credit will count.">
+                                <button class="button button--small" type="submit">Verify</button>
+                            </form>
+                            <span class="muted" th:unless="${entry.isPending()}">yes</span>
+                        </td>
                     </tr>
                     </tbody>
                 </table>

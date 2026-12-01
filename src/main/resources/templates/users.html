@@ -19,6 +19,65 @@
         <p class="notice notice--error" th:if="${error}" th:text="${error}">Something went wrong</p>
         <p class="notice" th:if="${notice}" th:text="${notice}">Done</p>
 
+        <section class="panel">
+            <div class="panel__head">
+                <h2 class="panel__title">Registration requests</h2>
+                <span class="label"><span class="mono" th:text="${#lists.size(registrations)}">0</span> waiting</span>
+            </div>
+            <div class="panel__body" th:if="${#lists.isEmpty(registrations)}">
+                <p class="muted">No registration is waiting. Professors register from the sign-in page.</p>
+            </div>
+            <div class="table-wrap" th:unless="${#lists.isEmpty(registrations)}">
+                <table class="table">
+                    <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Claimed id</th>
+                        <th>Imported record</th>
+                        <th>Decision</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="request : ${registrations}">
+                        <td class="is-primary" th:text="${request.account().displayName()}">Dr Name</td>
+                        <td><span class="mono" th:text="${request.account().email()}">name@thapar.edu</span></td>
+                        <td>
+                            <span class="code" th:text="${request.account().claimedFacultyId()}">F01</span>
+                            <span class="muted" th:text="${request.account().claimedDepartment()}">CSE</span>
+                        </td>
+                        <td>
+                            <span th:if="${request.hasRecord()}">
+                                <span class="badge" th:classappend="${#lists.isEmpty(request.mismatches())} ? 'badge--pass' : 'badge--wait'"
+                                      th:text="${#lists.isEmpty(request.mismatches())} ? 'Matches' : 'Check'">Matches</span>
+                                <span class="code" th:text="${request.record().id()}">F01</span>
+                                <span th:text="${request.record().name()}">Dr Name</span>
+                                <span class="muted" th:text="${request.record().post()}">Professor</span>
+                            </span>
+                            <span class="badge badge--fail" th:unless="${request.hasRecord()}">No record</span>
+                            <p class="leave-reason" th:each="mismatch : ${request.mismatches()}" th:text="${mismatch}">Name differs</p>
+                        </td>
+                        <td>
+                            <form class="decide" method="post"
+                                  th:action="@{/users/registrations/{id}/approve(id=${request.account().id()})}"
+                                  th:if="${request.hasRecord()}">
+                                <select class="input select input--small" name="role" aria-label="Role">
+                                    <option value="PROFESSOR" th:selected="${request.suggestedRole() == 'PROFESSOR'}">Junior faculty</option>
+                                    <option value="SENIOR" th:selected="${request.suggestedRole() == 'SENIOR'}">Senior faculty</option>
+                                </select>
+                                <button class="button button--small" type="submit">Approve</button>
+                            </form>
+                            <form method="post" th:action="@{/users/registrations/{id}/reject(id=${request.account().id()})}"
+                                  data-confirm="Reject this registration? They will not be able to sign in.">
+                                <button class="button button--quiet button--small" type="submit">Reject</button>
+                            </form>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
         <div class="columns">
             <section class="panel">
                 <div class="panel__head">
@@ -40,7 +99,10 @@
                         <tr th:each="account : ${accounts}">
                             <td class="is-primary" th:text="${account.displayName()}">Name</td>
                             <td><span class="mono" th:text="${account.email()}">name@thapar.edu</span></td>
-                            <td th:text="${account.role()}">PROFESSOR</td>
+                            <td>
+                                <span th:text="${account.roleLabel()}">Junior faculty</span>
+                                <span class="code" th:if="${account.isLinkedToFaculty()}" th:text="${account.facultyId()}">F01</span>
+                            </td>
                             <td>
                                 <span class="badge"
                                       th:classappend="${account.active()} ? 'badge--pass' : 'badge--fail'"
@@ -67,8 +129,8 @@
                 </div>
                 <div class="panel__body">
                     <p class="muted">
-                        Professors cannot register themselves. Create one account here and pass the
-                        password on, or create them all at once from the imported faculty records below.
+                        Professors normally register themselves and are approved above. Use this for an
+                        administrator, or anyone who cannot register; pass the password on yourself.
                     </p>
                     <form method="post" th:action="@{/users}">
                         <div class="field">
@@ -88,8 +150,9 @@
                         <div class="field">
                             <label class="label" for="role">Role</label>
                             <select class="input select" id="role" name="role">
-                                <option value="PROFESSOR">Professor — can plan and download</option>
-                                <option value="ADMIN">Administrator — can also manage accounts</option>
+                                <option value="PROFESSOR">Junior faculty — quizzes, proposals, own duties</option>
+                                <option value="SENIOR">Senior faculty — also approves Midsem and Endsem timings</option>
+                                <option value="ADMIN">Administrator — everything, including accounts</option>
                             </select>
                         </div>
                         <button class="button button--full" type="submit">Create account</button>
@@ -97,139 +160,6 @@
                 </div>
             </section>
         </div>
-
-        <section class="panel">
-            <div class="panel__head">
-                <h2 class="panel__title">Professors from the imported workbook</h2>
-                <span class="label">
-                    <span class="mono" th:text="${eligibleCount}">0</span> ready to invite
-                </span>
-            </div>
-            <div class="panel__body">
-                <p class="muted" th:if="${#lists.isEmpty(candidates)}">
-                    No faculty records have been imported yet. Import the workbook on
-                    <a th:href="@{/}">Data and Run</a> and the professors on its Faculty worksheet
-                    will be listed here.
-                </p>
-
-                <div th:unless="${#lists.isEmpty(candidates)}">
-                    <p class="muted">
-                        These are the faculty records already imported — no second upload is needed.
-                        Each new account is tied to its faculty id, gets the
-                        <span class="mono">PROFESSOR</span> role, and is created without a password:
-                        its owner sets their own through a single-use link that expires. Nobody who
-                        already has an account is touched.
-                    </p>
-                    <p class="notice">
-                        <strong>EDSA does not send email.</strong> It has no mail server configured,
-                        so nothing is delivered to anybody. Creating the accounts shows you one link
-                        per professor, once, and handing those links out is yours to do.
-                    </p>
-
-                    <div class="table-wrap">
-                        <table class="table">
-                            <thead>
-                            <tr>
-                                <th>Faculty</th>
-                                <th>Email</th>
-                                <th>Department</th>
-                                <th>Account</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            <tr th:each="candidate : ${candidates}">
-                                <td class="is-primary">
-                                    <span th:text="${candidate.name()}">Dr Name</span>
-                                    <span class="code" th:text="${candidate.facultyId()}">F01</span>
-                                </td>
-                                <td>
-                                    <span class="mono" th:if="${candidate.email()}"
-                                          th:text="${candidate.email()}">name@thapar.edu</span>
-                                    <span class="muted" th:unless="${candidate.email()}">none</span>
-                                </td>
-                                <td th:text="${candidate.department()} ?: ''">CSE</td>
-                                <td>
-                                    <span class="badge"
-                                          th:classappend="${candidate.isEligible()} ? 'badge--wait'
-                                              : (${candidate.eligibility().name() == 'SKIPPED'} ? 'badge--pass' : 'badge--fail')"
-                                          th:text="${candidate.eligibility().label()}">Will be created</span>
-                                    <p class="leave-reason" th:text="${candidate.reason()}">No account yet</p>
-                                </td>
-                            </tr>
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <form method="post" th:action="@{/users/professors}" th:if="${eligibleCount > 0}"
-                          data-confirm="This creates an account for every listed professor without one. Their activation links are shown once and not again. Continue?"
-                          data-busy="Creating accounts...">
-                        <button class="button" type="submit">
-                            Create <span th:text="${eligibleCount}">0</span> missing professor
-                            <span th:text="${eligibleCount == 1} ? 'account' : 'accounts'">accounts</span>
-                        </button>
-                    </form>
-                    <p class="muted" th:if="${eligibleCount == 0}">
-                        Every imported professor with a usable address already has an account.
-                    </p>
-                </div>
-            </div>
-        </section>
-
-        <section class="panel" th:if="${summary}">
-            <div class="panel__head">
-                <h2 class="panel__title">Accounts just created</h2>
-                <span class="label">
-                    <span class="mono" th:text="${summary.createdCount()}">0</span> created ·
-                    <span class="mono" th:text="${summary.skippedCount()}">0</span> skipped ·
-                    <span class="mono" th:text="${summary.unusableCount()}">0</span> unusable
-                </span>
-            </div>
-            <div class="panel__body">
-                <p class="notice notice--error" th:unless="${#lists.isEmpty(summary.failures())}">
-                    Some records could not be created:
-                    <span th:each="failure : ${summary.failures()}" th:text="${failure}">reason</span>
-                </p>
-
-                <div th:unless="${#lists.isEmpty(summary.created())}">
-                    <p class="notice">
-                        <strong>No email has been sent.</strong> Copy each link below and give it to
-                        that professor yourself. They are shown once and are not stored anywhere in
-                        readable form, so if you leave this page they cannot be shown again — the
-                        only way back is to disable the account and create it afresh. Each link works
-                        once and expires, and the account cannot be signed into until its owner has
-                        set their own password through it.
-                    </p>
-                    <div class="table-wrap">
-                        <table class="table">
-                            <thead>
-                            <tr>
-                                <th>Faculty</th>
-                                <th>Email</th>
-                                <th>Invitation link to pass on</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            <tr th:each="account : ${summary.created()}">
-                                <td class="is-primary">
-                                    <span th:text="${account.name()}">Dr Name</span>
-                                    <span class="code" th:text="${account.facultyId()}">F01</span>
-                                </td>
-                                <td><span class="mono" th:text="${account.email()}">name@thapar.edu</span></td>
-                                <td>
-                                    <a class="mono" th:href="@{/activate(token=${account.activationToken()})}"
-                                       th:text="@{/activate(token=${account.activationToken()})}">/activate?token=…</a>
-                                </td>
-                            </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-
-                <p class="muted" th:if="${#lists.isEmpty(summary.created())}">
-                    No account was created.
-                </p>
-            </div>
-        </section>
 
     </div>
 </main>

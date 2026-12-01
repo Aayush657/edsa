@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout :: page('Exam timings', 'timings', ~{:: main})}">
+<body>
+
+<main th:fragment="main">
+    <div class="page page--plain shell">
+
+        <div class="page__head">
+            <div>
+                <p class="label">Scheduling</p>
+                <h1 class="page__title">Exam timings</h1>
+            </div>
+            <p class="page__aside">
+                <span th:text="${mode.label()}">Endsem</span> timetable
+            </p>
+        </div>
+
+        <p class="notice notice--error" th:if="${error}" th:text="${error}">That time is not available</p>
+        <p class="notice notice--success" th:if="${notice}" th:text="${notice}">Scheduled</p>
+
+        <section class="card empty" th:unless="${hasData}">
+            <h2 class="empty__title">No session loaded</h2>
+            <p class="empty__note">Once the examination office loads the data, each paper's date and time appear here.</p>
+        </section>
+
+        <section class="panel" th:if="${hasData}">
+            <div class="panel__head">
+                <h2 class="panel__title">Papers</h2>
+                <span class="label">Junior faculty: own department, Quiz set directly, Midsem and Endsem proposed</span>
+            </div>
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                    <tr>
+                        <th>Paper</th>
+                        <th>Department</th>
+                        <th>Now</th>
+                        <th>New date and start</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="row : ${rows}">
+                        <td class="is-primary">
+                            <span class="code" th:text="${row.exam().getSubjectCode()}">CS301</span>
+                            <span th:text="${row.exam().getSubjectName()}">Data Structures</span>
+                        </td>
+                        <td th:text="${row.department()} ?: '—'">CSE</td>
+                        <td>
+                            <span class="mono" th:if="${row.slot()}"
+                                  th:text="${row.slot().getDate()} + ' ' + ${row.slot().getStartTime()} + '–' + ${row.slot().getEndTime()}">2026-12-07 09:00–12:00</span>
+                            <span class="muted" th:unless="${row.slot()}">not scheduled</span>
+                        </td>
+                        <td>
+                            <form class="decide" method="post" th:action="@{/timings}" th:if="${row.action()}"
+                                  data-busy="Checking...">
+                                <input type="hidden" name="examId" th:value="${row.exam().getId()}">
+                                <input class="input input--small" type="date" name="date" required
+                                       th:value="${row.slot()} ? ${row.slot().getDate()} : ${row.exam().getDate()}"
+                                       th:aria-label="'Date for ' + ${row.exam().getSubjectCode()}">
+                                <input class="input input--small" type="time" name="start" required
+                                       th:value="${row.slot()} ? ${row.slot().getStartTime()} : ''"
+                                       th:aria-label="'Start time for ' + ${row.exam().getSubjectCode()}">
+                                <button class="button button--small" type="submit"
+                                        th:text="${row.canSet()} ? 'Set' : 'Propose'">Set</button>
+                            </form>
+                            <span class="muted" th:unless="${row.action()}">Not yours to schedule</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel__head">
+                <h2 class="panel__title">Proposals awaiting a senior professor</h2>
+                <span class="label"><span class="mono" th:text="${#lists.size(proposals)}">0</span> waiting</span>
+            </div>
+            <div class="panel__body" th:if="${#lists.isEmpty(proposals)}">
+                <p class="muted">Nothing is waiting.</p>
+            </div>
+            <div class="table-wrap" th:unless="${#lists.isEmpty(proposals)}">
+                <table class="table">
+                    <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Paper</th>
+                        <th>Mode</th>
+                        <th>Proposed</th>
+                        <th>By</th>
+                        <th th:if="${canApprove}">Decision</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="entry : ${proposals}">
+                        <td class="mono" th:text="${entry.id()}">1</td>
+                        <td><span class="code" th:text="${entry.timing().subjectCode()}">CS301</span></td>
+                        <td th:text="${entry.timing().mode().label()}">Endsem</td>
+                        <td class="mono" th:text="${entry.timing().date()} + ' ' + ${entry.timing().start()}">2026-12-07 09:00</td>
+                        <td class="mono" th:text="${entry.requestedBy()}">name@thapar.edu</td>
+                        <td th:if="${canApprove}">
+                            <form class="decide" method="post" th:action="@{/timings/{id}/approve(id=${entry.id()})}"
+                                  data-busy="Checking...">
+                                <button class="button button--small" type="submit">Approve</button>
+                            </form>
+                            <form method="post" th:action="@{/timings/{id}/reject(id=${entry.id()})}">
+                                <button class="button button--quiet button--small" type="submit">Reject</button>
+                            </form>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="panel" th:unless="${#lists.isEmpty(recent)}">
+            <div class="panel__head">
+                <h2 class="panel__title">Recent changes</h2>
+                <span class="label">Newest first</span>
+            </div>
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Paper</th>
+                        <th>Mode</th>
+                        <th>Date and start</th>
+                        <th>Status</th>
+                        <th>Requested by</th>
+                        <th>Decided by</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="entry : ${recent}">
+                        <td class="mono" th:text="${entry.id()}">1</td>
+                        <td><span class="code" th:text="${entry.timing().subjectCode()}">CS301</span></td>
+                        <td th:text="${entry.timing().mode().label()}">Endsem</td>
+                        <td class="mono" th:text="${entry.timing().date()} + ' ' + ${entry.timing().start()}">2026-12-07 09:00</td>
+                        <td>
+                            <span class="badge"
+                                  th:classappend="${entry.status() == 'APPROVED'} ? 'badge--pass' : (${entry.status() == 'PROPOSED'} ? 'badge--wait' : 'badge--fail')"
+                                  th:text="${entry.status() == 'APPROVED'} ? 'In force' : (${entry.status() == 'PROPOSED'} ? 'Proposed' : 'Rejected')">In force</span>
+                        </td>
+                        <td class="mono" th:text="${entry.requestedBy()}">name@thapar.edu</td>
+                        <td class="mono" th:text="${entry.decidedBy()} ?: '—'">boss@thapar.edu</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    </div>
+</main>
+
+</body>
+</html>

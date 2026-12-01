@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,9 +21,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 public class RoomScheduleController {
 
     private final Workspace workspace;
+    private final CreditWorkflow credits;
 
-    public RoomScheduleController(Workspace workspace) {
+    public RoomScheduleController(Workspace workspace, CreditWorkflow credits) {
         this.workspace = workspace;
+        this.credits = credits;
     }
 
     /**
@@ -77,6 +80,7 @@ public class RoomScheduleController {
     }
 
     @GetMapping("/exam-plan.xlsx")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<byte[]> downloadWorkbook() {
         if (!workspace.hasPlan()) {
             return ResponseEntity.notFound().build();
@@ -85,10 +89,15 @@ public class RoomScheduleController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"edsa-exam-plan.xlsx\"")
                 .contentType(MediaType.valueOf(
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-                .body(PlanWorkbook.write(workspace.result().plan()));
+                .body(PlanWorkbook.write(workspace.result().plan(), credits.teachers().stream()
+                        .map(teacher -> new PlanWorkbook.CreditRow(teacher.id(), teacher.name(), teacher.department(),
+                                teacher.post(), teacher.duties(), teacher.covered(), teacher.missed(),
+                                teacher.signedPoints(), teacher.pendingLabel(), teacher.leaveCredits()))
+                        .toList()));
     }
 
     @GetMapping("/seating-plan.csv")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<byte[]> download() {
         if (!workspace.hasPlan()) {
             return ResponseEntity.notFound().build();

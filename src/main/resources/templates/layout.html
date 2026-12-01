@@ -65,12 +65,14 @@
                th:href="@{/}">Data and Run</a>
             <a class="tab" th:classappend="${activeTab == 'room-schedule'} ? 'tab--active'"
                th:href="@{/rooms}">Room schedule</a>
+            <a class="tab" th:classappend="${activeTab == 'timings'} ? 'tab--active'"
+               th:href="@{/timings}">Exam timings</a>
             <a class="tab" th:classappend="${activeTab == 'workloads'} ? 'tab--active'"
                th:href="@{/workloads}">Workloads</a>
             <a class="tab" th:classappend="${activeTab == 'disruption'} ? 'tab--active'"
                th:href="@{/disruption}">Disruption</a>
             <a class="tab" th:classappend="${activeTab == 'points'} ? 'tab--active'"
-               th:href="@{/points}" sec:authorize="hasRole('ADMIN')">Points</a>
+               th:href="@{/points}" sec:authorize="hasRole('ADMIN')">Credits</a>
             <a class="tab" th:classappend="${activeTab == 'users'} ? 'tab--active'"
                th:href="@{/users}" sec:authorize="hasRole('ADMIN')">Accounts</a>
         </div>

@@ -15,7 +15,7 @@
                     <strong th:text="${mode.durationLabel()}">2 h</strong> per paper
                 </p>
             </div>
-            <div class="actions" th:if="${hasPlan}">
+            <div class="actions" th:if="${hasPlan}" sec:authorize="hasRole('ADMIN')">
                 <a class="button" th:href="@{/exam-plan.xlsx}">Download Excel</a>
                 <a class="button button--quiet" th:href="@{/seating-plan.csv}">CSV</a>
             </div>
