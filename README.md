@@ -36,8 +36,14 @@ Created the administrator account for you@example.edu
 
 Set the same three variables on a later start with a **different** password and it is reset,
 which is how to get back in if you forget it. Leave them unset in a real deployment: anybody
-who can set them could take the administrator account over. Provision everyone else through
-the Accounts page.
+who can set them could take the administrator account over.
+
+**Faculty register themselves** at `/register` (linked from the sign-in page) with their name,
+institutional email, faculty id, department and a password. A registration is **pending** and
+cannot sign in until an administrator approves it on the Accounts page, which shows whether it
+matches an imported faculty record. Approval links the account to that record, so duties,
+workloads, leave and credits are theirs, and sets the role: junior or senior faculty. Nothing
+creates an account just because a name appears in the workbook.
 
 ### Getting data in
 
@@ -45,7 +51,7 @@ the Accounts page.
   6 papers).
 - **Ready-made workbooks:** `docs/EDSA_Sample_Data_Seniority.xlsx` (180 students, 20 staff,
   10 rooms, 6 papers); `docs/EDSA_Sample_Data_Engineering.xlsx` (144 students, 24 staff,
-  7 rooms, 9 papers, with a "Try this" sheet of seven absences and the Points they produce);
+  7 rooms, 9 papers, with a "Try this" sheet of absences to try on the Disruption page);
   and `docs/EDSA_Disruption_Test_Data.xlsx`, whose "Disruption tests" sheet lists nine steps
   (record, reject, confirm absences) with the expected result of each.
 - **Your own:** *Data and Run* → **Download template**, replace the example rows, then choose
@@ -73,13 +79,15 @@ from. The four-CSV upload still works, behind **Upload CSV files**.
 | --- | --- |
 | **Data and Run** (`/`) | Import the workbook, choose the mode, see every rule pass or fail |
 | **Room schedule** (`/rooms`) | The sittings, the seat-by-seat grid, and a search for an invigilator by name |
-| **Workloads** (`/workloads`) | Duties per invigilator |
+| **Exam timings** (`/timings`) | Set or propose each paper's date and start time; approve proposals |
+| **Workloads** (`/workloads`) | Your duties and credits, and the duty exchange; administrators see everybody |
 | **Disruption** (`/disruption`) | Record an absence, confirm or reject it, see what moved |
-| **Points** (`/points`) | Every teacher's duties, covers, misses and points, with the history. Administrators only |
-| **Accounts** (`/users`) | Create accounts one at a time or in bulk from the imported faculty. Administrators only |
+| **Credits** (`/points`) | Every teacher's duties and credits, verification and leave-credit requests. Administrators only |
+| **Accounts** (`/users`) | Approve or reject registrations, create accounts, switch them off. Administrators only |
 
-Downloads: `/exam-plan.xlsx` (Timetable, Seating Matrix, Seating and Duties sheets),
-`/seating-plan.csv`, `/import-template.xlsx`. The sun/moon button in the header switches dark
+Downloads: `/exam-plan.xlsx` (Timetable, Seating Matrix, Seating, Duties, Workload and Credits
+sheets) and `/seating-plan.csv` are administrators only; `/import-template.xlsx` is open to
+every signed-in account. The sun/moon button in the header switches dark
 mode; the choice is remembered per browser.
 
 ## The rules every plan must pass
@@ -104,11 +112,27 @@ it is not.
 
 ## Who can do what
 
-Importing data, choosing the mode and recomputing the plan belong to the examination office
-(the `ADMIN` role), because each of them replaces a session everybody else is reading. A
-professor reads every page, downloads every export, searches for their own duties, and reports
-their own absence — the account decides whose absence that is, so the form cannot be edited to
-file leave for a colleague. Confirming or rejecting leave is the office's.
+Three roles, each enforced on the server (`@PreAuthorize` and checks in the workflows), not
+only by hiding buttons:
+
+| Role | May |
+| --- | --- |
+| **Junior faculty** (`PROFESSOR`; Associate and Assistant Professors) | Set Quiz timings — quizzes and internal assessments — for their own department's papers; propose Midsem and Endsem timings; report their own absence; see their own duties, workload and credits; offer a duty or volunteer for one |
+| **Senior faculty** (`SENIOR`; Professors and subject coordinators) | All of that, plus set any paper's Midsem and Endsem timing and approve or reject proposals |
+| **Administrator** (`ADMIN`) | Everything: import data, choose the mode, approve registrations, confirm leave, approve handovers and redemptions, verify credits, download the workbook |
+
+Faculty see their own leave requests, workload and credits only; other people's are the
+office's. Whose absence a request is comes from the signed-in account, so the form cannot be
+edited to file leave for a colleague.
+
+## Exam timings
+
+Each mode keeps its own timetable. A timing set on the Exam timings page replaces the
+workbook's date and start time for that paper under that mode, and the existing scheduler then
+plans the session as usual. Before anything is stored, the session is planned again with the
+new time; if that makes anything newly fail — a student sitting two papers, no room free, too
+few invigilators, a paper running past closing time — the time is refused with the engine's own
+reason. A proposal is checked when it is made and again when it is approved.
 
 ## Sick leave
 
@@ -120,10 +144,20 @@ is free at that time and not from the paper's department; if the absent teacher 
 only Professor, only another Professor may take it. A room nobody can take is reported rather
 than quietly left empty.
 
-**Points.** A confirmed absence costs the absent teacher **−1 for each duty it made them miss**
-(even one nobody could cover), and the colleague who takes each duty earns **+1**. Pending and
-rejected absences earn nothing. Points are kept in the database and survive restarts and
-re-imports.
+## Workload credits
+
+| Duty | Credits |
+| --- | --- |
+| A regular assigned duty | 0 |
+| A colleague's duty taken over voluntarily (offered, volunteered for, approved) | **+1** |
+| Covering for a colleague on confirmed leave (emergency) | **+1.5** |
+| A duty missed through confirmed leave | **−1** |
+
+Rewards count only after an administrator **verifies** the duty was done. Each duty can be
+credited once: the ledger keeps one line per person per duty. Every **5** verified credits can
+be redeemed for **1 leave credit**; the credits are held while an administrator decides, and an
+approval records the leave credit — it does not grant institutional leave, which stays with the
+administrator and policy. All amounts are set in `application.properties` (`edsa.credits.*`).
 
 Absences are measured as intervals, so leave from 09:00 to 12:00 takes the paper running
 09:00–11:00 and leaves one starting at 12:00 alone.

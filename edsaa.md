@@ -7,10 +7,12 @@ subjects, enrollments, exams — into a complete exam seating plan and invigilat
 that satisfies every rule the examination office follows. The coordinator chooses the file,
 it is checked on the spot, and **Generate schedule** produces the plan.
 
-Six pages: **Data and Run** (import, mode, every rule pass/fail), **Room schedule** (sittings
-and seat-by-seat grids), **Workloads** (duties per invigilator), **Disruption** (record,
-confirm or reject an absence and see what moved), **Points** (duty points, administrators
-only) and **Accounts** (administrators only).
+Seven pages: **Data and Run** (import, mode, every rule pass/fail), **Room schedule** (sittings
+and seat-by-seat grids), **Exam timings** (set or propose dates and times, approve proposals),
+**Workloads** (own duties and credits, the duty exchange; everybody's for administrators),
+**Disruption** (record, confirm or reject an absence and see what moved), **Credits**
+(workload credits, administrators only) and **Accounts** (registrations and accounts,
+administrators only). Faculty register themselves at `/register`.
 
 The original brief is `docs/EDSA_Tech_Brief.pdf`; where this file and the brief differ, this
 file describes what is built.
@@ -114,11 +116,14 @@ from.
 enables **Generate schedule** only when it passes, picks the mode once data is loaded and lists
 every rule with pass/fail and a breach count; **Room schedule** (`/rooms`) shows the sittings as
 one table, with seat-by-seat grids once a room is chosen; **Workloads** (`/workloads`) shows
-duties per invigilator with their post; **Disruption** (`/disruption`) records an absence, has it
-confirmed or rejected, and shows the diff; **Points** (`/points`, administrators only) lists
-every teacher's duties, covers, misses and points with the history; **Accounts** (`/users`,
-administrators only) creates and disables accounts. Downloads: `/exam-plan.xlsx` (Timetable,
-Seating Matrix, Seating and Duties sheets), `/seating-plan.csv`, and `/import-template.xlsx`.
+duties per invigilator with their post (an administrator sees everybody; faculty see their own duties,
+credits and the duty exchange); **Exam timings** (`/timings`) sets or proposes each paper's date
+and start; **Disruption** (`/disruption`) records an absence, has it confirmed or rejected, and
+shows the diff; **Credits** (`/points`, administrators only) lists every teacher's credits with
+the history, verification and leave-credit requests; **Accounts** (`/users`, administrators only)
+approves registrations and creates and disables accounts. Downloads: `/exam-plan.xlsx`
+(Timetable, Seating Matrix, Seating, Duties, Workload and Credits sheets) and `/seating-plan.csv`,
+administrators only; `/import-template.xlsx` for any signed-in account.
 `Workspace` holds the loaded data and where it came from, the chosen mode, the computed plan and
 the last repair; importing data or changing the mode plans it straight away.
 
@@ -152,7 +157,7 @@ not, while a Gmail address registered by the office does. Spring Security owns t
   so the form cannot be used to discover who has an account.
 - CSRF protection is on for every state-changing request; the session id is regenerated at
   login (session fixation) and invalidated at logout, with the cookie cleared.
-- Everything is protected except `/login`, `/css/**` and the error page.
+- Everything is protected except `/login`, `/register`, `/css/**` and the error page.
 
 **Creating the first account.** There is no default password. Set these in the environment
 before the first start and an administrator is created once, only while the table is empty:
@@ -166,25 +171,26 @@ EDSA_SEEDADMIN_PASSWORD=<a password you choose, at least 8 characters>
 Leave them unset in production and provision accounts through `AccountService.register(...)`
 instead. Never commit a password to `application.properties`.
 
-**Creating professors' accounts in bulk.** The Accounts page provisions accounts from the
-faculty records the workbook import already stored — there is no second upload. The Faculty
-worksheet's optional `Email` column is what an account is made from; a malformed or repeated
-address is reported with its worksheet, row and column at import time. `/users` previews every
-imported record and why it is eligible, skipped or unusable, and the administrator confirms
-before anything is inserted. Each new account is tied to its **faculty id** (never a name — an
-id is stable across imports and two people may share a name), gets the `PROFESSOR` role, and
-is created disabled.
+**Faculty register themselves.** `/register` (`RegistrationController`, `RegistrationService`)
+takes a full name, an institutional email, a faculty id, a department and a password, hashed
+with the same BCrypt encoder. The account is stored `PENDING` and disabled
+(`app_user.status`, with what the form claimed in `claimed_faculty_id` and
+`claimed_department`), so it cannot sign in. Duplicates are refused: an address that already has
+an account or a pending registration, a faculty id that already has an account, or one another
+pending registration already claims. A rejected registration may register again.
 
-**No password is ever generated.** A password derived from an id, a name or an email is
-guessable by anyone holding the spreadsheet. Instead each account holds the BCrypt hash of a
-256-bit single-use secret that expires (`edsa.accounts.activation-valid-hours`, a week by
-default); the professor sets their own password at `/activate?token=…`, which is what enables
-the account. Email delivery is not configured in this application, so the links are shown to
-the administrator once, on screen, to pass on — they are never stored in readable form, never
-logged, and never shown twice (which is why that one POST renders its result directly instead
-of redirecting). Provisioning runs in one transaction, so a failure leaves no half-created
-batch, and an account that already exists is skipped with its password, role and faculty
-mapping untouched.
+**An administrator approves or rejects each one** on the Accounts page, which matches it against
+the imported faculty records — by the claimed id, failing that by email — and lists anything that
+disagrees (name, email, department). Approval needs a matching record: it sets `faculty_id` to
+that record (unique, so a faculty record has at most one account), enables the account, and gives
+it a role — `SENIOR` is suggested for an imported Professor, `PROFESSOR` (junior) otherwise.
+Nothing creates an account because a name appears in a workbook. A pending account cannot be
+switched on from the accounts list, which would skip the link to its record.
+
+**Roles.** `PROFESSOR` (junior faculty), `SENIOR` (senior professors and subject coordinators)
+and `ADMIN`. `Viewers` reads the signed-in rank and faculty record for the pages; every rule is
+enforced on the server — `@PreAuthorize` on the endpoints, and the workflows re-check who is
+asking — never only by hiding a button.
 
 Authentication is kept clear of allocation: nothing in `edsa.core` knows accounts exist.
 `edsa.auth` may use `edsa.data` (it reads the imported faculty records); nothing imports
@@ -292,12 +298,35 @@ and there is no state in which some duties moved and others silently did not. Th
 roster replaces the current one and is re-checked, so the other pages and the downloads show
 the plan as it now stands.
 
-**Duty points.** Confirming an absence also records points, in the same transaction:
-`DutyPoint.earnedBy` gives the absent teacher −1 for each duty the absence made them miss
-(even one nobody could cover) and the colleague who takes each duty +1. It uses the same window
-rule as `AbsenceRepairer`, so points always match the duties that moved. The `duty_point` table
-is append-only and survives restarts and re-imports; the Points page sums it per teacher. Points
-are keyed by faculty id, so two people who share an id across workbooks share a total.
+**Workload credits.** Confirming an absence also records credits, in the same transaction:
+`DutyPoint.earnedBy` charges the absent teacher `edsa.credits.missed-duty` (−1) for each duty the
+absence made them miss (even one nobody could cover) and gives the colleague who covers each
+duty `edsa.credits.emergency-cover` (+1.5). A duty can also change hands voluntarily: its holder
+offers it on Workloads, a colleague volunteers, and an administrator approves the handover
+(`CreditWorkflow`, `DutyHandover` — the volunteer must be free, not on leave, not from the
+paper's department, and a Professor if the room would otherwise have none); the volunteer earns
+`edsa.credits.voluntary-duty` (+1). Regular assigned duties earn nothing.
+
+Rewards are recorded `PENDING` and count only once an administrator verifies the duty was done.
+Every reward for a duty shares the key `DUTY:slot:room`, and the ledger keeps one line per person
+per key (`uq_duty_point_duty`), so a duty is never credited twice. The `duty_point` table is
+append-only and survives restarts and re-imports. Every `edsa.credits.per-leave-credit` (5)
+verified credits can be redeemed for one leave credit: the request holds the credits until an
+administrator decides, and approval writes a `REDEEMED` line. It records a leave credit and grants
+no institutional leave. Credits are keyed by faculty id, so two people who share an id across
+workbooks share a total.
+
+## Exam timings
+
+`TimingPolicy` says who may do what: senior faculty and administrators set any paper's date and
+start time under any mode; junior faculty work only on their own department's papers, setting
+Quiz timings (quizzes and internal assessments) directly and proposing Midsem and Endsem ones,
+which a senior approves or rejects. Each mode keeps its own timetable: an `ExamTiming` replaces
+the workbook's date and start for one paper under one mode, and `Workspace` applies the timings
+in force (`exam_timing`, the latest approved per exam and mode) before handing the data to
+`ExamPlanner` — the scheduling algorithm itself is unchanged. `TimingWorkflow` refuses a timing
+by planning the session again with it applied: anything that newly fails is the reason given, in
+the engine's own words. A proposal is checked when made and again when approved.
 
 ## Rules and scoring
 
