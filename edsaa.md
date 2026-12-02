@@ -8,8 +8,8 @@ that satisfies every rule the examination office follows. The coordinator choose
 it is checked on the spot, and **Generate schedule** produces the plan.
 
 Seven pages: **Data and Run** (import, mode, every rule pass/fail), **Room schedule** (sittings
-and seat-by-seat grids), **Exam timings** (set or propose dates and times, approve proposals),
-**Workloads** (own duties and credits, the duty exchange; everybody's for administrators),
+and seat-by-seat grids), **Exam timings** (dates and times, administrators only),
+**Workloads** (own duties and credits; everybody's for administrators),
 **Disruption** (record, confirm or reject an absence and see what moved), **Credits**
 (workload credits, administrators only) and **Accounts** (registrations and accounts,
 administrators only). Faculty register themselves at `/register`.
@@ -116,12 +116,13 @@ from.
 enables **Generate schedule** only when it passes, picks the mode once data is loaded and lists
 every rule with pass/fail and a breach count; **Room schedule** (`/rooms`) shows the sittings as
 one table, with seat-by-seat grids once a room is chosen; **Workloads** (`/workloads`) shows
-duties per invigilator with their post (an administrator sees everybody; faculty see their own duties,
-credits and the duty exchange); **Exam timings** (`/timings`) sets or proposes each paper's date
-and start; **Disruption** (`/disruption`) records an absence, has it confirmed or rejected, and
-shows the diff; **Credits** (`/points`, administrators only) lists every teacher's credits with
+duties per invigilator with their post (an administrator sees everybody; faculty see their own duties
+and credits); **Exam timings** (`/timings`, administrators only) sets each paper's date and
+start; **Disruption** (`/disruption`) records an absence, has it confirmed or rejected, and
+lists for the office every change made since the plan was computed; **Credits** (`/points`, administrators only) lists every teacher's credits with
 the history, verification and leave-credit requests; **Accounts** (`/users`, administrators only)
-approves registrations and creates and disables accounts. Downloads: `/exam-plan.xlsx`
+approves registrations, creates and disables accounts and issues password links; **Password**
+(`/account/password`) changes one's own password. Downloads: `/exam-plan.xlsx`
 (Timetable, Seating Matrix, Seating, Duties, Workload and Credits sheets) and `/seating-plan.csv`,
 administrators only; `/import-template.xlsx` for any signed-in account.
 `Workspace` holds the loaded data and where it came from, the chosen mode, the computed plan and
@@ -179,16 +180,32 @@ with the same BCrypt encoder. The account is stored `PENDING` and disabled
 an account or a pending registration, a faculty id that already has an account, or one another
 pending registration already claims. A rejected registration may register again.
 
-**An administrator approves or rejects each one** on the Accounts page, which matches it against
-the imported faculty records — by the claimed id, failing that by email — and lists anything that
-disagrees (name, email, department). Approval needs a matching record: it sets `faculty_id` to
-that record (unique, so a faculty record has at most one account), enables the account, and gives
-it a role — `SENIOR` is suggested for an imported Professor, `PROFESSOR` (junior) otherwise.
-Nothing creates an account because a name appears in a workbook. A pending account cannot be
-switched on from the accounts list, which would skip the link to its record.
+**An administrator approves or rejects each one** on the Accounts page, whether or not the
+workbook lists them. The page shows the imported record it resembles — by the claimed id, failing
+that by email — and anything that disagrees (name, email, department). Approval gives it a role
+(`SENIOR` is suggested for an imported Professor, `PROFESSOR` otherwise) and links `faculty_id` to
+the imported record only when that record carries the same email address and no other account
+holds it (unique, so a record has at most one account); a claimed id alone never links, so typing
+a colleague's id gets none of their duties. `RegistrationService.linkImportedRecords` runs after
+every workbook import and links approved accounts the new records list by email. Nothing creates
+an account because a name appears in a workbook. A pending account cannot be switched on from the
+accounts list.
+
+**Password links.** Nothing proves a registrant owns the address they typed, so approval does not
+let them in. `PasswordLinks.issue` replaces the password with one nobody knows and hands the
+office a one-time link (`/set-password?token=<id>.<256-bit secret>`, only the secret's BCrypt hash
+kept in `app_user.activation_hash`, expiring after `edsa.accounts.link-valid-hours`, 72) to send
+to the registered address; whoever opens it chooses the password. A stranger who registers with
+a colleague's email therefore gets nothing. The same link is how an account the office adds
+by hand gets its first password (there is no temporary password) and how a forgotten password is
+reset (**New password link** on the Accounts page; the old password stops working at once).
+Signed in, anybody can change their own password at `/account/password` with the current one.
+shortcut: the office sends each link by hand from the page's mail button; with a mail server,
+send it from `PasswordLinks.issue`.
 
 **Roles.** `PROFESSOR` (junior faculty), `SENIOR` (senior professors and subject coordinators)
-and `ADMIN`. `Viewers` reads the signed-in rank and faculty record for the pages; every rule is
+and `ADMIN`. Senior and junior faculty currently have the same rights; seniority in the
+invigilation rules comes from the faculty record's post, not from the account. `Viewers` reads the signed-in rank and faculty record for the pages; every rule is
 enforced on the server — `@PreAuthorize` on the endpoints, and the workflows re-check who is
 asking — never only by hiding a button.
 
@@ -301,13 +318,11 @@ the plan as it now stands.
 **Workload credits.** Confirming an absence also records credits, in the same transaction:
 `DutyPoint.earnedBy` charges the absent teacher `edsa.credits.missed-duty` (−1) for each duty the
 absence made them miss (even one nobody could cover) and gives the colleague who covers each
-duty `edsa.credits.emergency-cover` (+1.5). A duty can also change hands voluntarily: its holder
-offers it on Workloads, a colleague volunteers, and an administrator approves the handover
-(`CreditWorkflow`, `DutyHandover` — the volunteer must be free, not on leave, not from the
-paper's department, and a Professor if the room would otherwise have none); the volunteer earns
-`edsa.credits.voluntary-duty` (+1). Regular assigned duties earn nothing.
+duty `edsa.credits.emergency-cover` (+1.5). Duties change hands only this way, through a
+confirmed absence. Regular assigned duties earn nothing.
 
-Rewards are recorded `PENDING` and count only once an administrator verifies the duty was done.
+Rewards are recorded `PENDING` and count only once an administrator verifies the duty was done,
+which the ledger allows only after the duty's sitting has ended (`duty_point.duty_ends`).
 Every reward for a duty shares the key `DUTY:slot:room`, and the ledger keeps one line per person
 per key (`uq_duty_point_duty`), so a duty is never credited twice. The `duty_point` table is
 append-only and survives restarts and re-imports. Every `edsa.credits.per-leave-credit` (5)
@@ -318,15 +333,13 @@ workbooks share a total.
 
 ## Exam timings
 
-`TimingPolicy` says who may do what: senior faculty and administrators set any paper's date and
-start time under any mode; junior faculty work only on their own department's papers, setting
-Quiz timings (quizzes and internal assessments) directly and proposing Midsem and Endsem ones,
-which a senior approves or rejects. Each mode keeps its own timetable: an `ExamTiming` replaces
+Only administrators change exam dates and times (`TimingsController` is `@PreAuthorize`
+administrators only). Each mode keeps its own timetable: an `ExamTiming` replaces
 the workbook's date and start for one paper under one mode, and `Workspace` applies the timings
 in force (`exam_timing`, the latest approved per exam and mode) before handing the data to
 `ExamPlanner` — the scheduling algorithm itself is unchanged. `TimingWorkflow` refuses a timing
 by planning the session again with it applied: anything that newly fails is the reason given, in
-the engine's own words. A proposal is checked when made and again when approved.
+the engine's own words.
 
 ## Rules and scoring
 

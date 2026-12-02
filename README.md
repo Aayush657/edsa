@@ -40,10 +40,19 @@ who can set them could take the administrator account over.
 
 **Faculty register themselves** at `/register` (linked from the sign-in page) with their name,
 institutional email, faculty id, department and a password. A registration is **pending** and
-cannot sign in until an administrator approves it on the Accounts page, which shows whether it
-matches an imported faculty record. Approval links the account to that record, so duties,
-workloads, leave and credits are theirs, and sets the role: junior or senior faculty. Nothing
-creates an account just because a name appears in the workbook.
+cannot sign in until an administrator approves it on the Accounts page. Approval does not
+depend on the workbook: anybody can be approved. When an imported faculty record carries the
+same email address, the account is linked to it, so duties, workloads, leave and credits are
+theirs; somebody approved before the workbook lists them is linked when a later import does. A
+claimed faculty id alone never links an account. Approval sets the role (junior or senior
+faculty) and gives the office a one-time **password link** to send to the registered address;
+the account works once its owner sets a password through it, so somebody who registers with a
+colleague's email gets nothing. Nothing creates an account just because a name appears in the
+workbook.
+
+The same kind of link gives an account the office adds by hand its first password, and resets a
+forgotten one (**New password link** on the Accounts page). Signed in, anybody can change their
+own password from **Password** in the header.
 
 ### Getting data in
 
@@ -70,8 +79,8 @@ The workbook has six worksheets. Required columns:
 | Exams | Exam ID, Subject Code, Date, **Start Time** |
 
 Optional columns (Email, Year, Section, room Name, Semester) are format-checked when filled in.
-Fill in the Faculty `Email` column — that is what the Accounts page creates sign-in accounts
-from. The four-CSV upload still works, behind **Upload CSV files**.
+Fill in the Faculty `Email` column: that is how an approved account is matched to its faculty
+record and its duties. The four-CSV upload still works, behind **Upload CSV files**.
 
 ## The pages
 
@@ -79,11 +88,11 @@ from. The four-CSV upload still works, behind **Upload CSV files**.
 | --- | --- |
 | **Data and Run** (`/`) | Import the workbook, choose the mode, see every rule pass or fail |
 | **Room schedule** (`/rooms`) | The sittings, the seat-by-seat grid, and a search for an invigilator by name |
-| **Exam timings** (`/timings`) | Set or propose each paper's date and start time; approve proposals |
-| **Workloads** (`/workloads`) | Your duties and credits, and the duty exchange; administrators see everybody |
-| **Disruption** (`/disruption`) | Record an absence, confirm or reject it, see what moved |
+| **Exam timings** (`/timings`) | Change a paper's date and start time. Administrators only |
+| **Workloads** (`/workloads`) | Your duties and credits; administrators see everybody |
+| **Disruption** (`/disruption`) | Record an absence, confirm or reject it; the office sees every change since the plan was computed |
 | **Credits** (`/points`) | Every teacher's duties and credits, verification and leave-credit requests. Administrators only |
-| **Accounts** (`/users`) | Approve or reject registrations, create accounts, switch them off. Administrators only |
+| **Accounts** (`/users`) | Approve or reject registrations, create accounts, issue password links, switch accounts off. Administrators only |
 
 Downloads: `/exam-plan.xlsx` (Timetable, Seating Matrix, Seating, Duties, Workload and Credits
 sheets) and `/seating-plan.csv` are administrators only; `/import-template.xlsx` is open to
@@ -117,22 +126,22 @@ only by hiding buttons:
 
 | Role | May |
 | --- | --- |
-| **Junior faculty** (`PROFESSOR`; Associate and Assistant Professors) | Set Quiz timings — quizzes and internal assessments — for their own department's papers; propose Midsem and Endsem timings; report their own absence; see their own duties, workload and credits; offer a duty or volunteer for one |
-| **Senior faculty** (`SENIOR`; Professors and subject coordinators) | All of that, plus set any paper's Midsem and Endsem timing and approve or reject proposals |
-| **Administrator** (`ADMIN`) | Everything: import data, choose the mode, approve registrations, confirm leave, approve handovers and redemptions, verify credits, download the workbook |
+| **Junior faculty** (`PROFESSOR`; Associate and Assistant Professors) | See the timetable and room schedule; see their own duties and credits; report their own absence; change their password |
+| **Senior faculty** (`SENIOR`; Professors and subject coordinators) | The same as junior faculty |
+| **Administrator** (`ADMIN`) | Everything: import data, choose the mode, set exam dates and times, approve registrations, confirm leave, verify credits and decide redemptions, download the workbook |
 
 Faculty see their own leave requests, workload and credits only; other people's are the
-office's. Whose absence a request is comes from the signed-in account, so the form cannot be
+office's. A duty changes hands only when its holder's absence is confirmed. Whose absence a request is comes from the signed-in account, so the form cannot be
 edited to file leave for a colleague.
 
 ## Exam timings
 
-Each mode keeps its own timetable. A timing set on the Exam timings page replaces the
-workbook's date and start time for that paper under that mode, and the existing scheduler then
-plans the session as usual. Before anything is stored, the session is planned again with the
-new time; if that makes anything newly fail — a student sitting two papers, no room free, too
-few invigilators, a paper running past closing time — the time is refused with the engine's own
-reason. A proposal is checked when it is made and again when it is approved.
+Only the examination office changes exam dates and times. Each mode keeps its own timetable:
+a timing set on the Exam timings page replaces the workbook's date and start time for that paper
+under that mode, and the existing scheduler then plans the session as usual. Before anything is
+stored, the session is planned again with the new time; if that makes anything newly fail — a
+student sitting two papers, no room free, too few invigilators, a paper running past closing
+time — the time is refused with the engine's own reason.
 
 ## Sick leave
 
@@ -149,11 +158,11 @@ than quietly left empty.
 | Duty | Credits |
 | --- | --- |
 | A regular assigned duty | 0 |
-| A colleague's duty taken over voluntarily (offered, volunteered for, approved) | **+1** |
 | Covering for a colleague on confirmed leave (emergency) | **+1.5** |
 | A duty missed through confirmed leave | **−1** |
 
-Rewards count only after an administrator **verifies** the duty was done. Each duty can be
+Rewards count only after an administrator **verifies** the duty was done, which is possible
+only once its sitting has ended. Each duty can be
 credited once: the ledger keeps one line per person per duty. Every **5** verified credits can
 be redeemed for **1 leave credit**; the credits are held while an administrator decides, and an
 approval records the leave credit — it does not grant institutional leave, which stays with the
