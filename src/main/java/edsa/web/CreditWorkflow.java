@@ -1,15 +1,8 @@
 package edsa.web;
 
-import edsa.core.Absence;
 import edsa.core.CreditRules;
-import edsa.core.DutyChange;
-import edsa.core.DutyHandover;
 import edsa.core.DutyPoint;
-import edsa.core.ExamPlan;
-import edsa.core.ExamSlot;
 import edsa.core.Faculty;
-import edsa.core.RepairResult;
-import edsa.data.DutyOfferRepository;
 import edsa.data.DutyPointRepository;
 
 import edsa.core.Workload;
@@ -24,18 +17,18 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Workload credits: offering a duty and volunteering for it, verifying that rewarded duties were
- * done, and turning credits into leave credits.
+ * Workload credits: verifying that rewarded duties were done, and turning credits into leave
+ * credits. Duties only change hands through a confirmed absence ({@link LeaveWorkflow}).
  *
- * <p>Holds no rule of its own: what a duty is worth is {@link CreditRules}, whether a volunteer
- * may take a duty is {@link DutyHandover}, and which ledger rows a duty earns is
- * {@link DutyPoint}. Who may do what is checked here, on the server, against the signed-in
+ * <p>Holds no rule of its own: what a duty is worth is {@link CreditRules}, and which ledger rows
+ * a duty earns is {@link DutyPoint}. Who may do what is checked here, on the server, against the signed-in
  * {@link Viewers.Viewer} — never trusted from a form.
  */
 @Component
@@ -78,19 +71,15 @@ public class CreditWorkflow {
     }
 
     private final DutyPointRepository ledger;
-    private final DutyOfferRepository offers;
     private final Workspace workspace;
-    private final LeaveWorkflow leave;
     private final CreditRules rules;
     private final ExamDataRepository records;
 
-    public CreditWorkflow(DutyPointRepository ledger, DutyOfferRepository offers, Workspace workspace,
-                          LeaveWorkflow leave, CreditRules rules, ExamDataRepository records) {
+    public CreditWorkflow(DutyPointRepository ledger, Workspace workspace, CreditRules rules,
+                          ExamDataRepository records) {
         this.records = records;
         this.ledger = ledger;
-        this.offers = offers;
         this.workspace = workspace;
-        this.leave = leave;
         this.rules = rules;
     }
 
@@ -113,7 +102,12 @@ public class CreditWorkflow {
 
     /** An administrator confirms a rewarded duty was done, so its credit counts. */
     public void verify(long entryId, String administrator) {
-        if (!ledger.verify(entryId, administrator)) {
+        if (!ledger.verify(entryId, administrator, LocalDateTime.now())) {
+            DutyPointRepository.Entry entry = ledger.entry(entryId).orElse(null);
+            if (entry != null && entry.isPending()) {
+                throw new IllegalArgumentException("That duty ends at " + entry.dutyEndsLabel()
+                        + ". It can be verified once it has been done.");
+            }
             throw new IllegalArgumentException("That entry is not waiting for verification");
         }
     }
@@ -162,7 +156,7 @@ public class CreditWorkflow {
         }
         ledger.record(null, List.of(new DutyPoint(redemption.facultyId(), redemption.facultyName(),
                 redemption.credits().negate(), DutyPoint.Kind.REDEEMED, "REDEEMED:" + id, false,
-                "Redeemed for 1 leave credit (request #" + id + ")")));
+                "Redeemed for 1 leave credit (request #" + id + ")", null)));
         return redemption;
     }
 
@@ -170,109 +164,6 @@ public class CreditWorkflow {
         if (!ledger.decideRedemption(id, false, administrator)) {
             throw new IllegalArgumentException("That redemption request is not waiting for a decision");
         }
-    }
-
-    // ---- Offering and volunteering for duties ----
-
-    /** The holder offers one of their own duties to colleagues. */
-    public long offer(Viewers.Viewer viewer, String slotId, String roomId) {
-        Faculty member = ownRecord(viewer);
-        ExamPlan plan = plan();
-        ExamSlot slot = plan.slot(slotId);
-        boolean holds = slot != null && plan.duties().forFaculty(member.getId()).stream()
-                .anyMatch(duty -> duty.slotId().equals(slotId) && duty.roomId().equals(roomId));
-        if (!holds) {
-            throw new IllegalArgumentException("That is not one of your duties");
-        }
-        if (offers.isOffered(slotId, roomId, member.getId())) {
-            throw new IllegalArgumentException("That duty is already offered");
-        }
-        return offers.offer(slotId, roomId, DutyPoint.describe(slot, roomId), member.getId(), member.getName());
-    }
-
-    /** A colleague volunteers for an open offer. The rules are checked now and again at approval. */
-    public void take(Viewers.Viewer viewer, long offerId) {
-        Faculty member = ownRecord(viewer);
-        DutyOfferRepository.Offer offer = offers.find(offerId)
-                .orElseThrow(() -> new IllegalArgumentException("There is no offer numbered " + offerId));
-        if (!offer.isOpen()) {
-            throw new IllegalArgumentException("That duty has already been taken");
-        }
-        String refusal = DutyHandover.refusal(plan(), offer.slotId(), offer.roomId(), offer.fromFacultyId(),
-                member.getId(), away());
-        if (refusal != null) {
-            throw new IllegalArgumentException(refusal);
-        }
-        if (!offers.take(offerId, member.getId(), member.getName())) {
-            throw new IllegalArgumentException("That duty has already been taken");
-        }
-    }
-
-    /** The holder or an administrator withdraws an offer nobody has taken. */
-    public void withdraw(Viewers.Viewer viewer, long offerId) {
-        DutyOfferRepository.Offer offer = offers.find(offerId)
-                .orElseThrow(() -> new IllegalArgumentException("There is no offer numbered " + offerId));
-        if (!viewer.administrator() && !offer.fromFacultyId().equals(viewer.facultyId())) {
-            throw new IllegalArgumentException("Only the holder or an administrator can withdraw that offer");
-        }
-        if (!offers.withdraw(offerId, viewer.email())) {
-            throw new IllegalArgumentException("Only an offer nobody has taken can be withdrawn");
-        }
-    }
-
-    /**
-     * An administrator approves a handover: the duty moves and the volunteer's extra duty is put
-     * on the ledger, waiting for verification. All in one transaction, the roster adopted last.
-     */
-    @Transactional
-    public DutyChange approveOffer(long offerId, String administrator) {
-        DutyOfferRepository.Offer offer = offers.find(offerId)
-                .orElseThrow(() -> new IllegalArgumentException("There is no offer numbered " + offerId));
-        if (!offer.isTaken()) {
-            throw new IllegalArgumentException("Only an offer a colleague has taken can be approved");
-        }
-        RepairResult handover = DutyHandover.handOver(plan(), offer.slotId(), offer.roomId(), offer.fromFacultyId(),
-                offer.toFacultyId(), away());
-        if (!offers.decide(offerId, true, administrator)) {
-            throw new IllegalArgumentException("That offer has already been decided");
-        }
-        DutyChange change = handover.changes().get(0);
-        ledger.record(null, List.of(DutyPoint.voluntary(change, rules)));
-        workspace.applyRepair(handover);
-        return change;
-    }
-
-    public void rejectOffer(long offerId, String administrator) {
-        if (!offers.decide(offerId, false, administrator)) {
-            throw new IllegalArgumentException("Only an offer a colleague has taken can be rejected");
-        }
-    }
-
-    public List<DutyOfferRepository.Offer> undecidedOffers() {
-        return offers.undecided();
-    }
-
-    private ExamPlan plan() {
-        if (!workspace.hasPlan()) {
-            throw new IllegalArgumentException("There is no plan yet");
-        }
-        return workspace.result().plan();
-    }
-
-    private List<Absence> away() {
-        return leave.confirmedAbsences();
-    }
-
-    /** The faculty record of the signed-in account, in the loaded session. */
-    private Faculty ownRecord(Viewers.Viewer viewer) {
-        if (!viewer.hasFacultyRecord()) {
-            throw new IllegalArgumentException("Your account is not linked to a faculty record");
-        }
-        Faculty member = workspace.hasData() ? workspace.data().facultyMember(viewer.facultyId()) : null;
-        if (member == null) {
-            throw new IllegalArgumentException("You are not one of the invigilators in the loaded session");
-        }
-        return member;
     }
 
     /**

@@ -126,7 +126,7 @@ class DisruptionPageTest {
 
         assertEquals(LeaveStatus.PENDING, recorded.status());
         assertEquals(before, dutiesOf(away), "a pending request moves no duty");
-        assertNull(workspace.lastRepair(), "and nothing was repaired");
+        assertTrue(workspace.changes().isEmpty(), "and nothing was repaired");
     }
 
     @Test
@@ -205,7 +205,7 @@ class DisruptionPageTest {
 
         assertEquals(LeaveStatus.REJECTED, requests.find(recorded.id()).orElseThrow().status());
         assertEquals(before, dutiesOf(away), "a rejected request moves no duty");
-        assertNull(workspace.lastRepair());
+        assertTrue(workspace.changes().isEmpty());
     }
 
     // ── Confirming is the only thing that moves a duty ────────────────────────────────────
@@ -224,11 +224,30 @@ class DisruptionPageTest {
         assertTrue(dutiesOf(away).isEmpty(), "they keep no duties");
         assertEquals(dutiesBefore, workspace.result().plan().duties().all().size(),
                 "every room still has an invigilator");
-        assertEquals(away, workspace.lastRepair().absent().getId());
+        assertEquals(away, workspace.changes().get(0).repair().absent().getId());
 
         mvc.perform(get("/disruption"))
                 .andExpect(content().string(containsString("What changed")))
                 .andExpect(content().string(containsString("was confirmed absent")));
+    }
+
+    @Test
+    @WithMockUser(username = "admin@thapar.edu", roles = "ADMIN")
+    void everyChangeIsListedNewestFirstButOnlyForTheOffice() throws Exception {
+        String first = someoneOnDuty();
+        mvc.perform(post("/disruption/leave/" + recordWholeSession(first).id() + "/confirm").with(csrf()));
+        String second = someoneOnDuty();
+        mvc.perform(post("/disruption/leave/" + recordWholeSession(second).id() + "/confirm").with(csrf()));
+
+        assertEquals(2, workspace.changes().size(), "the earlier change is still listed");
+        assertEquals(second, workspace.changes().get(0).repair().absent().getId(), "newest first");
+        assertTrue(workspace.changes().get(1).headline().contains(first));
+
+        // Who was away is the office's business: a professor's page does not show it.
+        mvc.perform(get("/disruption").with(user("prof@thapar.edu").roles("PROFESSOR")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("What changed"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("was confirmed absent"))));
     }
 
     @Test
@@ -282,7 +301,7 @@ class DisruptionPageTest {
 
         assertEquals(LeaveStatus.CONFIRMED, requests.find(recorded.id()).orElseThrow().status(),
                 "confirmed, but there was nothing to reassign so it is not completed");
-        assertNull(workspace.lastRepair(), "nothing was applied");
+        assertTrue(workspace.changes().isEmpty(), "nothing was applied");
     }
 
     @Test
@@ -296,7 +315,7 @@ class DisruptionPageTest {
 
         assertEquals(LeaveStatus.REJECTED, requests.find(recorded.id()).orElseThrow().status(),
                 "the first decision stands");
-        assertNull(workspace.lastRepair());
+        assertTrue(workspace.changes().isEmpty());
     }
 
     @Test
@@ -305,7 +324,7 @@ class DisruptionPageTest {
         mvc.perform(post("/disruption/leave/999999/confirm").with(csrf()))
                 .andExpect(redirectedUrl("/disruption"));
 
-        assertNull(workspace.lastRepair());
+        assertTrue(workspace.changes().isEmpty());
     }
 
     // ── Who may do what ──────────────────────────────────────────────────────────────────

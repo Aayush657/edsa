@@ -27,7 +27,7 @@
         </section>
 
         <!-- The signed-in teacher's own credits. -->
-        <section class="panel" th:if="${summary}">
+        <section class="panel panel--teal" th:if="${summary}">
             <div class="panel__head">
                 <h2 class="panel__title">My credits</h2>
                 <span class="label">
@@ -48,10 +48,9 @@
                     <button class="button button--small" type="submit">Request a leave credit</button>
                 </form>
                 <p class="muted">
-                    Regular duties earn nothing extra. Taking a colleague's offered duty earns 1 credit,
-                    covering for a colleague on confirmed leave earns 1.5, once the office verifies the
-                    duty was done. A leave credit is a record for the office; actual leave still needs
-                    its approval.
+                    Regular duties earn nothing extra. Covering for a colleague on confirmed leave earns
+                    1.5 once the office verifies the duty was done. A leave credit is a record for the
+                    office; actual leave still needs its approval.
                 </p>
                 <div class="table-wrap" th:unless="${#lists.isEmpty(ownHistory)}">
                     <table class="table">
@@ -78,8 +77,8 @@
             </div>
         </section>
 
-        <!-- The signed-in teacher's own duties, each of which can be offered to colleagues. -->
-        <section class="panel" th:if="${hasPlan and ownDuties != null}">
+        <!-- The signed-in teacher's own duties. -->
+        <section class="panel panel--blue" th:if="${hasPlan and ownDuties != null}">
             <div class="panel__head">
                 <h2 class="panel__title">My duties</h2>
                 <span class="label"><span class="mono" th:text="${#lists.size(ownDuties)}">2</span> assigned</span>
@@ -90,7 +89,7 @@
             <div class="table-wrap" th:unless="${#lists.isEmpty(ownDuties)}">
                 <table class="table">
                     <thead>
-                    <tr><th>Paper</th><th>Date and time</th><th>Room</th><th></th></tr>
+                    <tr><th>Paper</th><th>Date and time</th><th>Room</th></tr>
                     </thead>
                     <tbody>
                     <tr th:each="duty : ${ownDuties}">
@@ -98,72 +97,16 @@
                             <span th:text="${duty.slot().getPaperName()}">Data Structures</span></td>
                         <td class="mono" th:text="${duty.slot().getDate()} + ' ' + ${duty.slot().getStartTime()} + '–' + ${duty.slot().getEndTime()}">2026-12-07 09:00–12:00</td>
                         <td class="mono" th:text="${duty.roomId()}">LT-1</td>
-                        <td>
-                            <form method="post" th:action="@{/duties/offer}"
-                                  data-confirm="Offer this duty to colleagues? It stays yours until a volunteer takes it and the office approves.">
-                                <input type="hidden" name="slotId" th:value="${duty.slot().getId()}">
-                                <input type="hidden" name="roomId" th:value="${duty.roomId()}">
-                                <button class="button button--quiet button--small" type="submit">Offer to a colleague</button>
-                            </form>
-                        </td>
                     </tr>
                     </tbody>
                 </table>
             </div>
         </section>
 
-        <!-- The duty exchange: offers open to volunteers, and handovers awaiting the office. -->
-        <section class="panel" th:if="${hasPlan}">
+        <section class="panel panel--violet" th:if="${hasPlan and administrator}">
             <div class="panel__head">
-                <h2 class="panel__title">Duty exchange</h2>
-                <span class="label"><span class="mono" th:text="${#lists.size(offers)}">0</span> open or awaiting approval</span>
-            </div>
-            <div class="panel__body" th:if="${#lists.isEmpty(offers)}">
-                <p class="muted">No duty is on offer.</p>
-            </div>
-            <div class="table-wrap" th:unless="${#lists.isEmpty(offers)}">
-                <table class="table">
-                    <thead>
-                    <tr><th>#</th><th>Duty</th><th>Offered by</th><th>Volunteer</th><th></th></tr>
-                    </thead>
-                    <tbody>
-                    <tr th:each="offer : ${offers}">
-                        <td class="mono" th:text="${offer.id()}">1</td>
-                        <td th:text="${offer.duty()}">CS301 in LT-1 on 2026-12-07</td>
-                        <td th:text="${offer.fromName()}">Dr Name</td>
-                        <td>
-                            <span th:if="${offer.isTaken()}" th:text="${offer.toName()}">Dr Volunteer</span>
-                            <span class="muted" th:if="${offer.isOpen()}">open</span>
-                        </td>
-                        <td>
-                            <form class="decide" method="post" th:action="@{/duties/offers/{id}/take(id=${offer.id()})}"
-                                  th:if="${offer.isOpen() and ownId != null and offer.fromFacultyId() != ownId}">
-                                <button class="button button--small" type="submit">Take this duty</button>
-                            </form>
-                            <form class="decide" method="post" th:action="@{/duties/offers/{id}/withdraw(id=${offer.id()})}"
-                                  th:if="${offer.isOpen() and (administrator or offer.fromFacultyId() == ownId)}">
-                                <button class="button button--quiet button--small" type="submit">Withdraw</button>
-                            </form>
-                            <th:block th:if="${offer.isTaken() and administrator}">
-                                <form class="decide" method="post" th:action="@{/duties/offers/{id}/approve(id=${offer.id()})}">
-                                    <button class="button button--small" type="submit">Approve handover</button>
-                                </form>
-                                <form method="post" th:action="@{/duties/offers/{id}/reject(id=${offer.id()})}">
-                                    <button class="button button--quiet button--small" type="submit">Reject</button>
-                                </form>
-                            </th:block>
-                            <span class="muted" th:if="${offer.isTaken() and !administrator}">awaiting the office</span>
-                        </td>
-                    </tr>
-                    </tbody>
-                </table>
-            </div>
-        </section>
-
-        <section class="panel" th:if="${hasPlan and (administrator or !#lists.isEmpty(workloads))}">
-            <div class="panel__head">
-                <h2 class="panel__title" th:text="${administrator} ? 'Duties per invigilator' : 'My workload'">Duties per invigilator</h2>
-                <span class="label" th:if="${administrator}">Busiest first</span>
+                <h2 class="panel__title">Duties per invigilator</h2>
+                <span class="label">Busiest first</span>
             </div>
             <div class="table-wrap">
                 <table class="table">

@@ -72,7 +72,7 @@
                 </dl>
             </section>
 
-            <section class="panel">
+            <section class="panel panel--violet">
                 <div class="panel__head">
                     <h2 class="panel__title">Seating</h2>
                     <span class="label">
@@ -149,7 +149,7 @@
                 </div>
             </form>
 
-            <section class="panel" th:if="${searched}">
+            <section class="panel panel--teal" th:if="${searched}">
                 <div class="panel__head">
                     <h2 class="panel__title">Invigilator duties</h2>
                     <span class="label">matching &ldquo;<span th:text="${professor}">aman</span>&rdquo;</span>
@@ -184,25 +184,28 @@
                             <table class="table table--linked">
                                 <thead>
                                 <tr>
-                                    <th scope="col">Date</th>
-                                    <th scope="col">Time</th>
+                                    <th scope="col">When</th>
                                     <th scope="col">Paper</th>
-                                    <th scope="col">Title</th>
                                     <th scope="col">Room</th>
-                                    <th scope="col">Building</th>
                                     <th scope="col" class="is-numeric">Students</th>
                                     <th scope="col"></th>
                                 </tr>
                                 </thead>
                                 <tbody>
                                 <tr th:each="duty : ${match.duties()}">
-                                    <td class="mono" th:text="${duty.slot().getDate()}">2026-11-16</td>
-                                    <td class="mono"
-                                        th:text="${duty.slot().getStartTime()} + '–' + ${duty.slot().getEndTime()}">09:00–12:00</td>
-                                    <td><span class="code" th:text="${duty.slot().getPaperCode()}">CS301</span></td>
-                                    <td class="is-primary" th:text="${duty.slot().getPaperName()}">Data Structures</td>
-                                    <td><span class="code" th:text="${duty.room().getId()}">LH-01</span></td>
-                                    <td th:text="${duty.room().getBuilding()}">Block A</td>
+                                    <td class="mono">
+                                        <span th:text="${duty.slot().getDate()}">2026-11-16</span>
+                                        <span class="cell-note"
+                                              th:text="${duty.slot().getStartTime()} + '–' + ${duty.slot().getEndTime()}">09:00–12:00</span>
+                                    </td>
+                                    <td class="is-primary">
+                                        <span class="code" th:text="${duty.slot().getPaperCode()}">CS301</span>
+                                        <span th:text="${duty.slot().getPaperName()}">Data Structures</span>
+                                    </td>
+                                    <td>
+                                        <span class="code" th:text="${duty.room().getId()}">LH-01</span>
+                                        <span class="cell-note" th:text="${duty.room().getBuilding()}">Block A</span>
+                                    </td>
                                     <td class="is-numeric" th:text="${duty.seatedInRoom()}">30</td>
                                     <td class="is-action">
                                         <a class="button button--quiet button--small"
@@ -222,7 +225,7 @@
             <div th:unless="${searched}">
                 <p class="muted" th:if="${#lists.isEmpty(sittings)}">Nothing is seated in that room.</p>
 
-                <section class="panel" th:unless="${#lists.isEmpty(sittings)}">
+                <section class="panel panel--blue" th:unless="${#lists.isEmpty(sittings)}">
                     <div class="panel__head">
                         <h2 class="panel__title">Sittings</h2>
                         <span class="label">
@@ -234,12 +237,9 @@
                         <table class="table table--linked">
                             <thead>
                             <tr>
-                                <th scope="col">Date</th>
-                                <th scope="col">Time</th>
+                                <th scope="col">When</th>
                                 <th scope="col">Paper</th>
-                                <th scope="col">Title</th>
                                 <th scope="col">Room</th>
-                                <th scope="col">Building</th>
                                 <th scope="col" class="is-numeric">Seated</th>
                                 <th scope="col">Invigilators</th>
                                 <th scope="col"></th>
@@ -247,13 +247,19 @@
                             </thead>
                             <tbody>
                             <tr th:each="sitting : ${sittings}">
-                                <td class="mono" th:text="${sitting.slot().getDate()}">2026-11-16</td>
-                                <td class="mono"
-                                    th:text="${sitting.slot().getStartTime()} + '–' + ${sitting.slot().getEndTime()}">09:00–12:00</td>
-                                <td><span class="code" th:text="${sitting.slot().getPaperCode()}">CS301</span></td>
-                                <td class="is-primary" th:text="${sitting.slot().getPaperName()}">Data Structures</td>
-                                <td><span class="code" th:text="${sitting.room().getId()}">LH-01</span></td>
-                                <td th:text="${sitting.room().getBuilding()}">Block A</td>
+                                <td class="mono">
+                                    <span th:text="${sitting.slot().getDate()}">2026-11-16</span>
+                                    <span class="cell-note"
+                                          th:text="${sitting.slot().getStartTime()} + '–' + ${sitting.slot().getEndTime()}">09:00–12:00</span>
+                                </td>
+                                <td class="is-primary">
+                                    <span class="code" th:text="${sitting.slot().getPaperCode()}">CS301</span>
+                                    <span th:text="${sitting.slot().getPaperName()}">Data Structures</span>
+                                </td>
+                                <td>
+                                    <span class="code" th:text="${sitting.room().getId()}">LH-01</span>
+                                    <span class="cell-note" th:text="${sitting.room().getBuilding()}">Block A</span>
+                                </td>
                                 <td class="is-numeric"
                                     th:text="${sitting.seated()} + ' / ' + ${sitting.room().capacity()}">30 / 30</td>
                                 <td th:text="${sitting.invigilatorNames()}">Dr Name (F01)</td>

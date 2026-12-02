@@ -3,6 +3,7 @@ package edsa.web;
 import edsa.core.CreditRules;
 import edsa.data.DutyPointRepository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -41,9 +42,9 @@ public class PointsController {
         List<DutyPointRepository.Entry> history = points.history();
         model.addAttribute("teachers", credits.teachers());
         model.addAttribute("history", history);
+        model.addAttribute("now", LocalDateTime.now());
         model.addAttribute("redemptions", points.redemptions());
         CreditRules rules = credits.rules();
-        model.addAttribute("voluntaryLabel", CreditRules.signed(rules.voluntaryDuty()));
         model.addAttribute("emergencyLabel", CreditRules.signed(rules.emergencyCover()));
         model.addAttribute("missedLabel", CreditRules.signed(rules.missedDuty()));
         model.addAttribute("perLeaveLabel", CreditRules.plain(rules.perLeaveCredit()));

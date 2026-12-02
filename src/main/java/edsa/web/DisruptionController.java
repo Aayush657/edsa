@@ -9,6 +9,7 @@ import java.security.Principal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -57,6 +58,8 @@ public class DisruptionController {
         // An administrator picks anybody; everybody else may only report their own absence,
         // so the form shows them who that is rather than a list to choose from.
         model.addAttribute("canRecordForOthers", actor.administrator());
+        // Who was away and who covered is the office's; faculty see their own duties on Workloads.
+        model.addAttribute("changes", actor.administrator() && workspace.hasPlan() ? workspace.changes() : List.of());
         if (!actor.administrator()) {
             String ownId = leave.linkedFacultyId(actor.email()).orElse(null);
             model.addAttribute("ownFacultyId", ownId);
@@ -69,7 +72,6 @@ public class DisruptionController {
             model.addAttribute("workloads", plan.workloads());
             model.addAttribute("dates", plan.schedule().stream()
                     .map(ExamSlot::getDate).distinct().sorted().toList());
-            model.addAttribute("repair", workspace.lastRepair());
             model.addAttribute("firstDay", plan.schedule().stream()
                     .map(ExamSlot::getDate).min(LocalDate::compareTo).orElse(LocalDate.now()));
         }

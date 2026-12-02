@@ -1,6 +1,10 @@
 package edsa.auth;
 
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.dao.DuplicateKeyException;
@@ -12,6 +16,10 @@ import org.springframework.stereotype.Repository;
 /** Accounts, stored in the application database through plain JDBC. */
 @Repository
 public class UserRepository {
+
+    /** An outstanding password link: the hash of its secret, and when it stops working. */
+    public record PendingLink(long id, String email, String displayName, String hash, LocalDateTime expiresAt) {
+    }
 
     private static final String COLUMNS = "id, email, password_hash, display_name, role, active, faculty_id, "
             + "status, claimed_faculty_id, claimed_department";
@@ -125,6 +133,11 @@ public class UserRepository {
                 + "WHERE id = ? AND status = 'PENDING'", facultyId, role, id) == 1;
     }
 
+    /** Links an account that has no faculty record yet. @return false when it already had one */
+    public boolean linkFaculty(long id, String facultyId) {
+        return jdbc.update("UPDATE app_user SET faculty_id = ? WHERE id = ? AND faculty_id IS NULL", facultyId, id) == 1;
+    }
+
     /** @return false when it was no longer pending */
     public boolean reject(long id) {
         return jdbc.update("UPDATE app_user SET status = 'REJECTED', active = FALSE "
@@ -136,9 +149,48 @@ public class UserRepository {
      * approved and holding the administrator role.
      */
     public void resetAdministrator(String email, String passwordHash) {
-        jdbc.update("UPDATE app_user SET password_hash = ?, active = TRUE, role = ?, status = 'APPROVED' "
-                        + "WHERE LOWER(email) = ?",
+        jdbc.update("UPDATE app_user SET password_hash = ?, active = TRUE, role = ?, status = 'APPROVED', "
+                        + "activation_hash = NULL, activation_expires_at = NULL WHERE LOWER(email) = ?",
                 passwordHash, AppUser.ADMIN, email.trim().toLowerCase());
+    }
+
+    /**
+     * Replaces the password with one nobody knows and stores a password link's hash, so only
+     * whoever opens the link can choose the next password.
+     */
+    public void setLink(long id, String unusablePasswordHash, String linkHash, LocalDateTime expiresAt) {
+        jdbc.update("UPDATE app_user SET password_hash = ?, activation_hash = ?, activation_expires_at = ? WHERE id = ?",
+                unusablePasswordHash, linkHash, Timestamp.valueOf(expiresAt), id);
+    }
+
+    public Optional<PendingLink> link(long id) {
+        return jdbc.query("SELECT id, email, display_name, activation_hash, activation_expires_at FROM app_user "
+                        + "WHERE id = ? AND activation_hash IS NOT NULL",
+                (rs, row) -> new PendingLink(rs.getLong("id"), rs.getString("email"), rs.getString("display_name"),
+                        rs.getString("activation_hash"), rs.getTimestamp("activation_expires_at").toLocalDateTime()),
+                id).stream().findFirst();
+    }
+
+    /** Sets the password chosen through a link and clears the link, so it works once. */
+    public boolean useLink(long id, String passwordHash) {
+        return jdbc.update("UPDATE app_user SET password_hash = ?, activation_hash = NULL, activation_expires_at = NULL "
+                + "WHERE id = ? AND activation_hash IS NOT NULL", passwordHash, id) == 1;
+    }
+
+    /** When each outstanding link expires, by account id. */
+    public Map<Long, LocalDateTime> linkExpiries() {
+        Map<Long, LocalDateTime> expiries = new HashMap<>();
+        jdbc.query("SELECT id, activation_expires_at FROM app_user WHERE activation_hash IS NOT NULL",
+                (java.sql.ResultSet rs) -> {
+                    expiries.put(rs.getLong("id"), rs.getTimestamp("activation_expires_at").toLocalDateTime());
+                });
+        return expiries;
+    }
+
+    /** A password its owner changed while signed in; any outstanding link stops working. */
+    public void setPassword(long id, String passwordHash) {
+        jdbc.update("UPDATE app_user SET password_hash = ?, activation_hash = NULL, activation_expires_at = NULL "
+                + "WHERE id = ?", passwordHash, id);
     }
 
     /** Switches an account on or off without deleting it, so its history is kept. */

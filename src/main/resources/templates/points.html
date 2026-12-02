@@ -12,8 +12,7 @@
                 <h1 class="page__title">Workload credits</h1>
             </div>
             <p class="page__aside">
-                Regular duty 0 · extra duty <span class="badge badge--pass" th:text="${voluntaryLabel}">+1</span>
-                · emergency cover <span class="badge badge--pass" th:text="${emergencyLabel}">+1.5</span>
+                Regular duty 0 · emergency cover <span class="badge badge--pass" th:text="${emergencyLabel}">+1.5</span>
                 · missed duty <span class="badge badge--fail" th:text="${missedLabel}">−1</span>
                 · <span th:text="${perLeaveLabel}">5</span> credits = 1 leave credit
             </p>
@@ -28,7 +27,7 @@
             <a class="button" th:href="@{/}">Go to Data and Run</a>
         </section>
 
-        <section class="panel" th:unless="${#lists.isEmpty(teachers)}">
+        <section class="panel panel--teal" th:unless="${#lists.isEmpty(teachers)}">
             <div class="panel__head">
                 <h2 class="panel__title">Teachers</h2>
                 <span class="label">
@@ -40,10 +39,7 @@
                     <thead>
                     <tr>
                         <th>Teacher</th>
-                        <th>Id</th>
                         <th>Department</th>
-                        <th>Post</th>
-                        <th>Email</th>
                         <th class="is-numeric">Duties</th>
                         <th class="is-numeric">Covered</th>
                         <th class="is-numeric">Missed</th>
@@ -56,12 +52,14 @@
                     <tr th:each="teacher : ${teachers}">
                         <td class="is-primary">
                             <span th:text="${teacher.name()}">Dr. Meera Nair</span>
+                            <span class="code" th:text="${teacher.id()}">F01</span>
                             <span class="muted points__off" th:unless="${teacher.available()}">· not on the roster</span>
+                            <span class="cell-note mono" th:if="${teacher.email() != null}" th:text="${teacher.email()}">a@b.edu</span>
                         </td>
-                        <td><span class="code" th:text="${teacher.id()}">F01</span></td>
-                        <td th:text="${teacher.department() != null} ? ${teacher.department()} : '—'">CSE</td>
-                        <td th:text="${teacher.post() != null} ? ${teacher.post()} : '—'">Professor</td>
-                        <td class="mono points__email" th:text="${teacher.email() != null} ? ${teacher.email()} : '—'">a@b.edu</td>
+                        <td>
+                            <span th:text="${teacher.department() != null} ? ${teacher.department()} : '—'">CSE</span>
+                            <span class="cell-note" th:if="${teacher.post() != null}" th:text="${teacher.post()}">Professor</span>
+                        </td>
                         <td class="is-numeric" th:text="${teacher.duties()}">1</td>
                         <td class="is-numeric" th:text="${teacher.covered()}">0</td>
                         <td class="is-numeric" th:text="${teacher.missed()}">0</td>
@@ -78,7 +76,7 @@
             </div>
         </section>
 
-        <section class="panel" th:unless="${#lists.isEmpty(redemptions)}">
+        <section class="panel panel--amber" th:unless="${#lists.isEmpty(redemptions)}">
             <div class="panel__head">
                 <h2 class="panel__title">Leave-credit requests</h2>
                 <span class="label">Approving records a leave credit; it grants no leave by itself</span>
@@ -114,15 +112,14 @@
             </div>
         </section>
 
-        <section class="panel">
+        <section class="panel panel--violet">
             <div class="panel__head">
                 <h2 class="panel__title">History</h2>
                 <span class="label"><span class="mono" th:text="${#lists.size(history)}">0</span> entries · newest first</span>
             </div>
             <p class="panel__footnote" th:if="${#lists.isEmpty(history)}">
                 Nothing yet. Credits are recorded when an absence is confirmed on
-                <a th:href="@{/disruption}">Disruption</a> and when a duty handover is approved on
-                <a th:href="@{/workloads}">Workloads</a>.
+                <a th:href="@{/disruption}">Disruption</a>.
             </p>
             <div class="table-wrap" th:unless="${#lists.isEmpty(history)}">
                 <table class="table">
@@ -151,10 +148,12 @@
                             <p class="leave-reason" th:text="${entry.reason()}">Missed CS301 in R101</p></td>
                         <td class="is-numeric mono" th:text="${entry.leaveRequestId() != null} ? '#' + ${entry.leaveRequestId()} : '—'">#1</td>
                         <td>
-                            <form method="post" th:action="@{/points/entries/{id}/verify(id=${entry.id()})}" th:if="${entry.isPending()}"
+                            <form method="post" th:action="@{/points/entries/{id}/verify(id=${entry.id()})}" th:if="${entry.canVerifyAt(now)}"
                                   data-confirm="Verify that this duty was done? Its credit will count.">
                                 <button class="button button--small" type="submit">Verify</button>
                             </form>
+                            <span class="muted nowrap" th:if="${entry.isPending() and !entry.canVerifyAt(now)}"
+                                  th:text="'after ' + ${entry.dutyEndsLabel()}">after 2026-12-10 12:00</span>
                             <span class="muted" th:unless="${entry.isPending()}">yes</span>
                         </td>
                     </tr>

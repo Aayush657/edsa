@@ -47,8 +47,8 @@ public class LoginController {
             model.addAttribute("notice", "You have been signed out");
         }
         if (registered != null) {
-            model.addAttribute("notice", "Registration received. You can sign in once the examination "
-                    + "office approves it.");
+            model.addAttribute("notice", "Registration received. Once the examination office approves it, "
+                    + "it sends a link to your email to confirm your password.");
         }
         if (disabled != null) {
             // Only ever reached by somebody whose own session was just ended, so naming the

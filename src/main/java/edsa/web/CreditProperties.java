@@ -13,22 +13,13 @@ import org.springframework.context.annotation.Configuration;
 @ConfigurationProperties(prefix = "edsa.credits")
 public class CreditProperties {
 
-    private BigDecimal voluntaryDuty = BigDecimal.ONE;
     private BigDecimal emergencyCover = new BigDecimal("1.5");
     private BigDecimal missedDuty = new BigDecimal("-1");
     private BigDecimal perLeaveCredit = new BigDecimal("5");
 
     @Bean
     public CreditRules creditRules() {
-        return new CreditRules(voluntaryDuty, emergencyCover, missedDuty, perLeaveCredit);
-    }
-
-    public BigDecimal getVoluntaryDuty() {
-        return voluntaryDuty;
-    }
-
-    public void setVoluntaryDuty(BigDecimal voluntaryDuty) {
-        this.voluntaryDuty = voluntaryDuty;
+        return new CreditRules(emergencyCover, missedDuty, perLeaveCredit);
     }
 
     public BigDecimal getEmergencyCover() {

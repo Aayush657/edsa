@@ -5,11 +5,12 @@
 
 <main th:fragment="main">
 
-    <section class="hero hero--short">
+    <section class="hero hero--short hero--live">
         <div class="shell">
             <p class="hero__eyebrow">Examination office</p>
-            <h1 class="hero__title">Plan an exam session</h1>
-            <p class="hero__lead">Upload the workbook, pick a mode, generate the schedule.</p>
+            <h1 class="hero__title" th:text="${canChangeData} ? 'Plan an exam session' : 'This exam session'">Plan an exam session</h1>
+            <p class="hero__lead" th:if="${canChangeData}">Upload the workbook, pick a mode, generate the schedule.</p>
+            <p class="hero__lead" th:unless="${canChangeData}">The timetable the examination office has set.</p>
         </div>
     </section>
 
@@ -24,7 +25,7 @@
             <a href="#timetable">View timetable</a>
         </p>
 
-        <section class="panel" th:if="${report != null and !report.successful()}">
+        <section class="panel panel--rose" th:if="${report != null and !report.successful()}">
             <div class="panel__head">
                 <h2 class="panel__title">Workbook not imported</h2>
                 <span class="badge badge--fail">Rejected</span>
@@ -64,7 +65,7 @@
              refuses it for anybody else, so a professor is not shown the forms either. -->
         <div class="columns columns--even" th:if="${canChangeData}">
 
-            <section class="panel">
+            <section class="panel panel--blue">
                 <div class="panel__head">
                     <h2 class="panel__title">1 · Workbook</h2>
                     <span class="label" th:text="${hasData} ? 'Loaded' : 'Nothing loaded'">Nothing loaded</span>
@@ -139,7 +140,7 @@
                 </div>
             </section>
 
-            <section class="panel">
+            <section class="panel panel--amber">
                 <div class="panel__head">
                     <h2 class="panel__title">2 · Exam mode</h2>
                     <span class="label" th:text="${hasPlan} ? 'Plan ready' : 'No plan yet'">No plan yet</span>
@@ -226,12 +227,6 @@
                         </div>
 
                         <div class="actions">
-                            <th:block th:if="${usable}">
-                                <a class="button button--quiet button--small" th:href="@{/rooms}">Room schedule</a>
-                                <a class="button button--quiet button--small" th:href="@{/workloads}">Workloads</a>
-                                <a class="button button--quiet button--small" th:href="@{/exam-plan.xlsx}">Excel</a>
-                                <a class="button button--quiet button--small" th:href="@{/seating-plan.csv}">CSV</a>
-                            </th:block>
                             <form method="post" th:action="@{/compute}"
                                   data-confirm="Recomputing rebuilds the plan and drops any absence cover applied to it. Continue?"
                                   data-busy="Computing...">
@@ -244,20 +239,18 @@
 
         </div>
 
-        <section class="panel" th:if="${hasPlan and !canChangeData}">
+        <section class="panel panel--teal" th:if="${hasPlan and !canChangeData}">
             <div class="panel__head">
                 <h2 class="panel__title">This session</h2>
                 <span class="label" th:text="${mode.label()} + ' · ' + ${mode.durationLabel()}">
                     Endsem · 3 h</span>
             </div>
             <div class="panel__body">
-                <p class="muted">Set by the examination office. Your duties, timings and leave are linked below.</p>
-                <div class="actions">
-                    <a class="button button--quiet" th:href="@{/rooms}">Room schedule</a>
-                    <a class="button button--quiet" th:href="@{/workloads}">Workloads</a>
-                    <a class="button button--quiet" th:href="@{/timings}">Exam timings</a>
-                    <a class="button button--quiet" th:href="@{/disruption}">Report an absence</a>
-                </div>
+                <p class="muted">
+                    Set by the examination office. Your duties are on
+                    <a th:href="@{/workloads}">Workloads</a>; to report an absence, use
+                    <a th:href="@{/disruption}">Disruption</a>.
+                </p>
             </div>
         </section>
 
@@ -266,7 +259,7 @@
             <p class="empty__note">Your duties and seating appear here once the schedule is generated.</p>
         </section>
 
-        <section class="panel" id="timetable" th:if="${hasPlan}">
+        <section class="panel panel--violet" id="timetable" th:if="${hasPlan}">
             <div class="panel__head">
                 <h2 class="panel__title">Timetable</h2>
                 <span class="label" th:text="${mode.label()} + ' · ' + ${mode.durationLabel()}">

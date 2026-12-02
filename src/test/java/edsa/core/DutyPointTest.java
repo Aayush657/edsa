@@ -54,20 +54,16 @@ class DutyPointTest {
     }
 
     @Test
-    void everyRewardForTheSameDutySharesOneKeySoItCannotBeCreditedTwice() {
+    void aRewardIsKeyedByItsDutySoTheLedgerCanRefuseASecondOne() {
         ExamPlan plan = plan(3);
         DutyPoint emergency = pointsFor(plan, "F1", AbsenceWindow.wholeSession(), rules).get(1);
-        ExamSlot slot = plan.slot("E1");
-        DutyPoint voluntary = DutyPoint.voluntary(new DutyChange(slot, emergency.dutyKey().split(":")[2],
-                plan.data().facultyMember("F1"), plan.data().facultyMember("F3")), rules);
 
-        assertEquals(emergency.dutyKey(), voluntary.dutyKey());
-        assertEquals(0, voluntary.points().compareTo(BigDecimal.ONE));
+        assertEquals(DutyPoint.dutyKey(plan.slot("E1"), emergency.dutyKey().split(":")[2]), emergency.dutyKey());
     }
 
     @Test
     void theMissedDutyCostCanBeSwitchedOff() {
-        CreditRules noPenalty = new CreditRules(BigDecimal.ONE, new BigDecimal("1.5"), BigDecimal.ZERO, new BigDecimal("5"));
+        CreditRules noPenalty = new CreditRules(new BigDecimal("1.5"), BigDecimal.ZERO, new BigDecimal("5"));
 
         assertEquals(List.of("F3:+1.5:EMERGENCY"), summary(pointsFor(plan(3), "F1", AbsenceWindow.wholeSession(), noPenalty)));
     }

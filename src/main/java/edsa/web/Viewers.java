@@ -21,11 +21,6 @@ public class Viewers {
     /** The signed-in account. {@code facultyId} is null for an account with no faculty record. */
     public record Viewer(String email, boolean administrator, boolean senior, String facultyId) {
 
-        /** Senior faculty and administrators: those who may approve and set Midsem and Endsem timings. */
-        public boolean seniorOrAdmin() {
-            return senior || administrator;
-        }
-
         public boolean hasFacultyRecord() {
             return facultyId != null && !facultyId.isBlank();
         }

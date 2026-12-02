@@ -10,6 +10,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -65,19 +66,22 @@ class UserAdminTest {
 
     @Test
     @WithMockUser(username = "boss@thapar.edu", roles = "ADMIN")
-    void anAdministratorCanCreateAProfessorAccount() throws Exception {
-        mvc.perform(post("/users").with(csrf())
+    void anAdministratorCanCreateAProfessorAccountWhoseOwnerChoosesThePassword() throws Exception {
+        String link = (String) mvc.perform(post("/users").with(csrf())
                         .param("email", "professor@thapar.edu")
                         .param("displayName", "A Professor")
-                        .param("password", "professor-pass")
                         .param("role", "PROFESSOR"))
-                .andExpect(redirectedUrl("/users"));
+                .andExpect(redirectedUrl("/users"))
+                .andExpect(flash().attributeExists("link", "mailto"))
+                .andReturn().getFlashMap().get("link");
 
         AppUser created = accounts.find("professor@thapar.edu").orElseThrow();
         assertEquals("PROFESSOR", created.role());
         assertTrue(created.active());
-        assertTrue(encoder.matches("professor-pass", created.passwordHash()));
-        assertFalse(created.passwordHash().contains("professor-pass"));
+        // No temporary password exists: only the link sets one.
+        mvc.perform(post("/set-password").with(csrf()).param("token", PasswordLinkTest.tokenOf(link))
+                .param("password", "professor-pass").param("confirmation", "professor-pass"));
+        assertTrue(encoder.matches("professor-pass", accounts.find("professor@thapar.edu").orElseThrow().passwordHash()));
     }
 
     @Test
@@ -86,8 +90,7 @@ class UserAdminTest {
         mvc.perform(get("/users")).andExpect(status().isForbidden());
         mvc.perform(post("/users").with(csrf())
                         .param("email", "sneaky@thapar.edu")
-                        .param("displayName", "Sneaky")
-                        .param("password", "sneaky-pass-1"))
+                        .param("displayName", "Sneaky"))
                 .andExpect(status().isForbidden());
 
         assertTrue(accounts.find("sneaky@thapar.edu").isEmpty());
@@ -119,20 +122,13 @@ class UserAdminTest {
 
     @Test
     @WithMockUser(username = "boss@thapar.edu", roles = "ADMIN")
-    void aBadAddressOrShortPasswordIsRefusedWithAMessage() throws Exception {
+    void aBadAddressIsRefusedWithAMessage() throws Exception {
         mvc.perform(post("/users").with(csrf())
                         .param("email", "not-an-email")
-                        .param("displayName", "Nobody")
-                        .param("password", "long-enough-pass"))
-                .andExpect(redirectedUrl("/users"));
+                        .param("displayName", "Nobody"))
+                .andExpect(redirectedUrl("/users"))
+                .andExpect(flash().attributeExists("error"));
         assertTrue(accounts.find("not-an-email").isEmpty());
-
-        mvc.perform(post("/users").with(csrf())
-                        .param("email", "fine@thapar.edu")
-                        .param("displayName", "Fine")
-                        .param("password", "short"))
-                .andExpect(redirectedUrl("/users"));
-        assertTrue(accounts.find("fine@thapar.edu").isEmpty());
     }
 
     // Self-registration and approval
@@ -184,26 +180,76 @@ class UserAdminTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("Registration requests")))
                 .andExpect(content().string(Matchers.containsString("Matches")))
-                .andExpect(content().string(Matchers.containsString("No record")))
+                .andExpect(content().string(Matchers.containsString("Not in workbook")))
                 .andExpect(content().string(Matchers.containsString("value=\"SENIOR\" selected")));
     }
 
     @Test
-    void anApprovedRegistrationIsLinkedToItsFacultyRecordAndCanSignIn() throws Exception {
+    void anApprovedRegistrationIsLinkedToItsFacultyRecordAndSignsInOnceTheLinkIsUsed() throws Exception {
         importedFaculty("F01", "Dr Ayaan Example", "ayaan@thapar.edu", "Assistant Professor");
         register("Dr Ayaan Example", "ayaan@thapar.edu", "F01", "ayaan-password");
         long id = users.findByEmail("ayaan@thapar.edu").orElseThrow().id();
 
-        mvc.perform(post("/users/registrations/" + id + "/approve").with(csrf()).param("role", "PROFESSOR")
-                        .with(user("boss@thapar.edu").roles("ADMIN")))
-                .andExpect(redirectedUrl("/users"));
+        String link = (String) mvc.perform(post("/users/registrations/" + id + "/approve").with(csrf())
+                        .param("role", "PROFESSOR").with(user("boss@thapar.edu").roles("ADMIN")))
+                .andExpect(redirectedUrl("/users"))
+                .andReturn().getFlashMap().get("link");
 
         AppUser approved = users.findByEmail("ayaan@thapar.edu").orElseThrow();
         assertEquals(AppUser.APPROVED, approved.status());
         assertEquals("F01", approved.facultyId());
         assertEquals(AppUser.PROFESSOR, approved.role());
         assertTrue(approved.active());
+        signIn("ayaan@thapar.edu", "ayaan-password").andExpect(redirectedUrl("/login?error"));
+
+        mvc.perform(post("/set-password").with(csrf()).param("token", PasswordLinkTest.tokenOf(link))
+                        .param("password", "ayaan-password").param("confirmation", "ayaan-password"))
+                .andExpect(content().string(Matchers.containsString("Your password is set")));
         signIn("ayaan@thapar.edu", "ayaan-password").andExpect(redirectedUrl("/"));
+    }
+
+    @Test
+    void anImpostorWhoTypesAColleaguesIdAndEmailNeverGetsIn() throws Exception {
+        importedFaculty("F01", "Dr Ayaan Example", "ayaan@thapar.edu", "Professor");
+        // Nothing stops a stranger typing the real teacher's details; the record matches.
+        register("Dr Ayaan Example", "ayaan@thapar.edu", "F01", "impostor-pass");
+        long id = users.findByEmail("ayaan@thapar.edu").orElseThrow().id();
+
+        registrations.approve(id, AppUser.SENIOR);
+
+        signIn("ayaan@thapar.edu", "impostor-pass").andExpect(redirectedUrl("/login?error"));
+    }
+
+    @Test
+    void aClaimedFacultyIdAloneNeverLinksAnAccount() {
+        importedFaculty("F01", "Dr Ayaan Example", "ayaan@thapar.edu", "Professor");
+        importedFaculty("F03", "Dr No Email", null, "Professor");
+        registrations.register("Dr Ayaan Example", "ayaan.private@gmail.com", "F01", "CSE", "ayaan-password", "ayaan-password");
+        registrations.register("Dr No Email", "noemail@thapar.edu", "F03", "CSE", "noemail-pass", "noemail-pass");
+        long otherAddress = users.findByEmail("ayaan.private@gmail.com").orElseThrow().id();
+        long noAddress = users.findByEmail("noemail@thapar.edu").orElseThrow().id();
+
+        registrations.approve(otherAddress, AppUser.SENIOR);
+        registrations.approve(noAddress, AppUser.SENIOR);
+
+        assertEquals(AppUser.APPROVED, users.findById(otherAddress).orElseThrow().status(), "approved all the same");
+        assertEquals(null, users.findById(otherAddress).orElseThrow().facultyId(),
+                "but not given F01's duties: the record's email is somebody else's");
+        assertEquals(null, users.findById(noAddress).orElseThrow().facultyId());
+    }
+
+    @Test
+    void anAccountApprovedBeforeTheWorkbookListsThemIsLinkedByTheLaterImport() {
+        registrations.register("Dr Later", "later@thapar.edu", "F07", "CSE", "later-password", "later-password");
+        long id = users.findByEmail("later@thapar.edu").orElseThrow().id();
+        registrations.approve(id, AppUser.PROFESSOR);
+        assertEquals(null, users.findById(id).orElseThrow().facultyId());
+
+        importedFaculty("F07", "Dr Later", "later@thapar.edu", "Assistant Professor");
+        assertEquals(1, registrations.linkImportedRecords());
+
+        assertEquals("F07", users.findById(id).orElseThrow().facultyId());
+        assertEquals(0, registrations.linkImportedRecords(), "linking again changes nothing");
     }
 
     @Test
@@ -231,15 +277,15 @@ class UserAdminTest {
     }
 
     @Test
-    void aRegistrationWithNoImportedRecordCannotBeApproved() {
+    void aRegistrationNotInTheWorkbookCanStillBeApproved() {
         registrations.register("Dr Unknown", "unknown@thapar.edu", "F99", null, "unknown-pass", "unknown-pass");
         long id = users.findByEmail("unknown@thapar.edu").orElseThrow().id();
 
-        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> registrations.approve(id, AppUser.PROFESSOR));
+        registrations.approve(id, AppUser.PROFESSOR);
 
-        assertTrue(refused.getMessage().contains("No imported faculty record"), refused.getMessage());
-        assertEquals(AppUser.PENDING, users.findById(id).orElseThrow().status());
+        AppUser approved = users.findById(id).orElseThrow();
+        assertEquals(AppUser.APPROVED, approved.status());
+        assertEquals(null, approved.facultyId(), "no record to link, so no duties yet");
     }
 
     @Test

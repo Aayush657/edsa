@@ -6,14 +6,12 @@ import java.math.RoundingMode;
 /**
  * What a duty is worth on the workload credit ledger.
  *
- * <p>A regular assigned duty is worth nothing extra — it is the job. A duty taken over
- * voluntarily from a colleague earns {@code voluntaryDuty}; covering for a colleague on
+ * <p>A regular assigned duty is worth nothing extra — it is the job. Covering for a colleague on
  * confirmed leave earns {@code emergencyCover}; a duty missed through confirmed leave costs
  * {@code missedDuty} (zero switches that off). Every {@code perLeaveCredit} credits may be
  * redeemed for one leave credit, subject to an administrator's approval.
  */
-public record CreditRules(BigDecimal voluntaryDuty, BigDecimal emergencyCover, BigDecimal missedDuty,
-                          BigDecimal perLeaveCredit) {
+public record CreditRules(BigDecimal emergencyCover, BigDecimal missedDuty, BigDecimal perLeaveCredit) {
 
     public CreditRules {
         if (perLeaveCredit == null || perLeaveCredit.signum() <= 0) {
@@ -22,7 +20,7 @@ public record CreditRules(BigDecimal voluntaryDuty, BigDecimal emergencyCover, B
     }
 
     public static CreditRules defaults() {
-        return new CreditRules(BigDecimal.ONE, new BigDecimal("1.5"), new BigDecimal("-1"), new BigDecimal("5"));
+        return new CreditRules(new BigDecimal("1.5"), new BigDecimal("-1"), new BigDecimal("5"));
     }
 
     /** Whole leave credits an available balance pays for; never negative. */

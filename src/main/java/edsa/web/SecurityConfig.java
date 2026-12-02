@@ -136,9 +136,11 @@ public class SecurityConfig {
                 .authorizeHttpRequests(requests -> requests
                         // /register is open by design: a professor without an account has no
                         // other way in, and what it creates cannot sign in until approved.
-                        .requestMatchers("/login", "/register", "/css/**", "/favicon.ico", "/error").permitAll()
+                        // /set-password likewise: its one-time link is the only credential.
+                        .requestMatchers("/login", "/register", "/set-password", "/css/**", "/favicon.ico", "/error")
+                        .permitAll()
                         // Pages and downloads holding everybody's details are the office's alone.
-                        .requestMatchers("/users/**", "/users", "/points", "/points/**",
+                        .requestMatchers("/users/**", "/users", "/points", "/points/**", "/timings", "/timings/**",
                                 "/exam-plan.xlsx", "/seating-plan.csv").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .formLogin(login -> login

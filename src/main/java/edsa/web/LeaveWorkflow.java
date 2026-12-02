@@ -207,7 +207,8 @@ public class LeaveWorkflow {
         points.record(id, DutyPoint.earnedBy(plan, request.window(), repair, credits));
 
         if (repair.changedAnything() || !repair.isComplete()) {
-            workspace.applyRepair(repair);
+            workspace.applyRepair(repair, request.facultyName() + " (" + request.facultyId()
+                    + ") was confirmed absent for " + request.window().describe());
         }
         return mustFind(id);
     }

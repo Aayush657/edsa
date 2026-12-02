@@ -24,6 +24,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class Workspace {
 
+    /** One confirmed absence's change to the computed plan: what happened, in words, and the duties it moved. */
+    public record Change(String headline, RepairResult repair) {
+    }
+
     private final ExamPlanner planner;
     private final ExamTimingRepository timings;
 
@@ -31,7 +35,8 @@ public class Workspace {
     private String source;
     private ExamMode mode = ExamMode.ENDSEM;
     private PlanningResult result;
-    private RepairResult lastRepair;
+    /** Every change since the plan was computed, newest first. */
+    private final List<Change> changes = new ArrayList<>();
 
     public Workspace(ExamPlanner planner, ExamTimingRepository timings) {
         this.planner = planner;
@@ -56,7 +61,7 @@ public class Workspace {
         this.data = data;
         this.source = data == null ? null : source;
         this.result = data == null ? null : plan();
-        this.lastRepair = null;
+        changes.clear();
     }
 
     /** Where the loaded data came from, or null when that was not recorded. */
@@ -69,7 +74,7 @@ public class Workspace {
         if (this.mode != mode) {
             this.mode = mode;
             this.result = data == null ? null : plan();
-            this.lastRepair = null;
+            changes.clear();
         }
     }
 
@@ -96,7 +101,7 @@ public class Workspace {
     /** Plans the loaded data under the current mode, replacing any earlier plan and repair. */
     public synchronized PlanningResult compute() {
         result = plan();
-        lastRepair = null;
+        changes.clear();
         return result;
     }
 
@@ -104,16 +109,17 @@ public class Workspace {
      * Puts a repaired roster in place of the current one and re-checks it, so the pages and
      * the downloads show the plan as it now stands rather than as it was first computed.
      */
-    public synchronized void applyRepair(RepairResult repair) {
+    public synchronized void applyRepair(RepairResult repair, String headline) {
         List<String> allocationProblems = new ArrayList<>(result.allocationProblems());
         allocationProblems.addAll(repair.uncovered());
         result = new PlanningResult(repair.plan(), result.schedulingProblems(),
                 List.copyOf(allocationProblems), planner.check(repair.plan()));
-        lastRepair = repair;
+        changes.add(0, new Change(headline, repair));
     }
 
-    public synchronized RepairResult lastRepair() {
-        return lastRepair;
+    /** Every change since the plan was computed, newest first. */
+    public synchronized List<Change> changes() {
+        return List.copyOf(changes);
     }
 
     public synchronized PlanningResult result() {

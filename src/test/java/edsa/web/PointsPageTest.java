@@ -12,16 +12,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import edsa.core.AbsenceWindow;
-import edsa.core.Assignment;
-import edsa.core.DutyHandover;
-import edsa.core.ExamPlan;
-import edsa.core.Faculty;
+import edsa.core.DutyPoint;
 import edsa.core.LeaveRequest;
-import edsa.data.DutyOfferRepository;
 import edsa.data.DutyPointRepository;
 import edsa.data.SampleData;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -62,16 +59,12 @@ class PointsPageTest {
     private DutyPointRepository ledger;
 
     @Autowired
-    private DutyOfferRepository offers;
-
-    @Autowired
     private JdbcTemplate jdbc;
 
     @BeforeEach
     void freshSessionAndNoCredits() {
         jdbc.update("DELETE FROM duty_point");
         jdbc.update("DELETE FROM credit_redemption");
-        jdbc.update("DELETE FROM duty_offer");
         jdbc.update("DELETE FROM leave_request");
         workspace.setData(SampleData.load());
     }
@@ -128,6 +121,24 @@ class PointsPageTest {
     }
 
     @Test
+    @WithMockUser(username = "boss@thapar.edu", roles = "ADMIN")
+    void aRewardCannotBeVerifiedBeforeItsDutyIsOver() throws Exception {
+        LocalDateTime tomorrow = LocalDateTime.now().plusDays(1).withSecond(0).withNano(0);
+        ledger.record(null, List.of(new DutyPoint("F02", "Teacher", new BigDecimal("1.5"), DutyPoint.Kind.EMERGENCY,
+                "DUTY:FUTURE:R1", true, "Emergency cover: a paper not sat yet", tomorrow)));
+        DutyPointRepository.Entry future = ledger.history().stream()
+                .filter(entry -> entry.reason().contains("not sat yet")).findFirst().orElseThrow();
+
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> credits.verify(future.id(), BOSS));
+        assertTrue(refused.getMessage().contains("once it has been done"), refused.getMessage());
+        assertTrue(ledger.entry(future.id()).orElseThrow().isPending());
+        mvc.perform(get("/points"))
+                .andExpect(content().string(containsString("after " + future.dutyEndsLabel())))
+                .andExpect(content().string(not(containsString("/points/entries/" + future.id() + "/verify"))));
+    }
+
+    @Test
     void theSameDutyIsNeverCreditedTwice() {
         leave.confirmAndReassign(absenceOf("F01").id(), BOSS);
         List<DutyPointRepository.Entry> before = ledger.history();
@@ -137,7 +148,7 @@ class PointsPageTest {
 
         // The same duty again, this time as a voluntary one: refused by its duty key.
         int added = ledger.record(null, List.of(new edsa.core.DutyPoint(cover.facultyId(), cover.facultyName(),
-                BigDecimal.ONE, edsa.core.DutyPoint.Kind.VOLUNTARY, slotAndRoom, true, "Duplicate")));
+                BigDecimal.ONE, edsa.core.DutyPoint.Kind.EMERGENCY, slotAndRoom, true, "Duplicate", null)));
 
         assertEquals(0, added);
         assertEquals(before.size(), ledger.history().size());
@@ -149,70 +160,6 @@ class PointsPageTest {
         leave.reject(absenceOf("F01").id(), BOSS);
 
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM duty_point", Integer.class));
-    }
-
-    // ── Voluntary extra duty ───────────────────────────────────────────────────────────────
-
-    /** A junior's duty and a colleague free to take it, found in the sample plan. */
-    private String[] offerableDutyAndVolunteer() {
-        ExamPlan plan = workspace.result().plan();
-        for (Assignment duty : plan.duties().all()) {
-            Faculty holder = plan.data().facultyMember(duty.facultyId());
-            if (holder.isSenior()) {
-                continue;
-            }
-            for (Faculty volunteer : plan.data().faculty()) {
-                if (DutyHandover.refusal(plan, duty.slotId(), duty.roomId(), holder.getId(), volunteer.getId(),
-                        List.of()) == null) {
-                    return new String[] {duty.slotId(), duty.roomId(), holder.getId(), volunteer.getId()};
-                }
-            }
-        }
-        throw new AssertionError("the sample plan has no duty a colleague could take");
-    }
-
-    @Test
-    void aDutyTakenOverVoluntarilyMovesOnApprovalAndEarnsOneCreditOnceVerified() {
-        String[] duty = offerableDutyAndVolunteer();
-        long offer = credits.offer(faculty(duty[2]), duty[0], duty[1]);
-        credits.take(faculty(duty[3]), offer);
-
-        credits.approveOffer(offer, BOSS);
-
-        assertTrue(workspace.result().plan().duties().forSlot(duty[0]).contains(new Assignment(duty[0], duty[1], duty[3])),
-                "the volunteer now holds the duty");
-        assertTrue(workspace.result().isUsable(), "every rule still holds");
-        DutyPointRepository.Entry extra = ledger.historyOf(duty[3]).get(0);
-        assertEquals("VOLUNTARY", extra.kind());
-        assertEquals(0, extra.points().compareTo(BigDecimal.ONE));
-        assertTrue(extra.isPending());
-        assertEquals(0, ledger.historyOf(duty[2]).size(), "handing over voluntarily costs the holder nothing");
-    }
-
-    @Test
-    void nobodyCanOfferADutyThatIsNotTheirsOrTakeTheirOwn() {
-        String[] duty = offerableDutyAndVolunteer();
-
-        assertThrows(IllegalArgumentException.class, () -> credits.offer(faculty(duty[3]), duty[0], duty[1]));
-        long offer = credits.offer(faculty(duty[2]), duty[0], duty[1]);
-        assertThrows(IllegalArgumentException.class, () -> credits.offer(faculty(duty[2]), duty[0], duty[1]),
-                "offered once only");
-        assertThrows(IllegalArgumentException.class, () -> credits.take(faculty(duty[2]), offer));
-    }
-
-    @Test
-    void anOfferNobodyHasTakenCannotBeApproved() {
-        String[] duty = offerableDutyAndVolunteer();
-        long offer = credits.offer(faculty(duty[2]), duty[0], duty[1]);
-
-        assertThrows(IllegalArgumentException.class, () -> credits.approveOffer(offer, BOSS));
-        assertEquals("OPEN", offers.find(offer).orElseThrow().status());
-    }
-
-    @Test
-    @WithMockUser(username = "prof@thapar.edu", roles = "PROFESSOR")
-    void onlyAnAdministratorCanApproveAHandover() throws Exception {
-        mvc.perform(post("/duties/offers/1/approve").with(csrf())).andExpect(status().isForbidden());
     }
 
     // ── Redemption ─────────────────────────────────────────────────────────────────────────
@@ -293,9 +240,9 @@ class PointsPageTest {
             mvc.perform(get("/workloads").with(org.springframework.security.test.web.servlet.request
                             .SecurityMockMvcRequestPostProcessors.user("kavita@thapar.edu").roles("PROFESSOR")))
                     .andExpect(status().isOk())
-                    .andExpect(content().string(containsString("My workload")))
+                    .andExpect(content().string(containsString("My duties")))
                     .andExpect(content().string(containsString("My credits")))
-                    .andExpect(content().string(containsString("Prof. Kavita Iyer")))
+                    .andExpect(content().string(not(containsString("Offer to a colleague"))))
                     .andExpect(content().string(not(containsString("Dr. Meera Nair"))))
                     .andExpect(content().string(not(containsString("Duties per invigilator"))));
         } finally {

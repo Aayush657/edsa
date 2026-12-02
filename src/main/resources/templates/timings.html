@@ -21,13 +21,40 @@
 
         <section class="card empty" th:unless="${hasData}">
             <h2 class="empty__title">No session loaded</h2>
-            <p class="empty__note">Once the examination office loads the data, each paper's date and time appear here.</p>
+            <p class="empty__note">Load the data on Data and Run; each paper's date and time appear here.</p>
         </section>
 
-        <section class="panel" th:if="${hasData}">
+        <section class="panel panel--amber" th:if="${hasData}">
+            <div class="panel__head">
+                <h2 class="panel__title">Change a paper's time</h2>
+                <span class="label">Checked against every rule first</span>
+            </div>
+            <div class="panel__body">
+                <form class="inline-form" method="post" th:action="@{/timings}" data-busy="Checking...">
+                    <div class="field">
+                        <label class="label" for="examId">Paper</label>
+                        <select class="input select" id="examId" name="examId" required>
+                            <option th:each="row : ${rows}" th:value="${row.exam().getId()}"
+                                    th:text="${row.exam().getSubjectCode()} + ' · ' + ${row.exam().getSubjectName()}">CS301 · Data Structures</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="date">Date</label>
+                        <input class="input" type="date" id="date" name="date" required>
+                    </div>
+                    <div class="field">
+                        <label class="label" for="start">Start</label>
+                        <input class="input" type="time" id="start" name="start" required>
+                    </div>
+                    <button class="button" type="submit">Set time</button>
+                </form>
+            </div>
+        </section>
+
+        <section class="panel panel--blue" th:if="${hasData}">
             <div class="panel__head">
                 <h2 class="panel__title">Papers</h2>
-                <span class="label">Junior faculty: own department, Quiz set directly, Midsem and Endsem proposed</span>
+                <span class="label"><span class="mono" th:text="${#lists.size(rows)}">9</span> papers</span>
             </div>
             <div class="table-wrap">
                 <table class="table">
@@ -36,7 +63,6 @@
                         <th>Paper</th>
                         <th>Department</th>
                         <th>Now</th>
-                        <th>New date and start</th>
                     </tr>
                     </thead>
                     <tbody>
@@ -47,74 +73,20 @@
                         </td>
                         <td th:text="${row.department()} ?: '—'">CSE</td>
                         <td>
-                            <span class="mono" th:if="${row.slot()}"
-                                  th:text="${row.slot().getDate()} + ' ' + ${row.slot().getStartTime()} + '–' + ${row.slot().getEndTime()}">2026-12-07 09:00–12:00</span>
+                            <th:block th:if="${row.slot()}">
+                                <span class="mono" th:text="${row.slot().getDate()}">2026-12-07</span>
+                                <span class="cell-note mono"
+                                      th:text="${row.slot().getStartTime()} + '–' + ${row.slot().getEndTime()}">09:00–12:00</span>
+                            </th:block>
                             <span class="muted" th:unless="${row.slot()}">not scheduled</span>
                         </td>
-                        <td>
-                            <form class="decide" method="post" th:action="@{/timings}" th:if="${row.action()}"
-                                  data-busy="Checking...">
-                                <input type="hidden" name="examId" th:value="${row.exam().getId()}">
-                                <input class="input input--small" type="date" name="date" required
-                                       th:value="${row.slot()} ? ${row.slot().getDate()} : ${row.exam().getDate()}"
-                                       th:aria-label="'Date for ' + ${row.exam().getSubjectCode()}">
-                                <input class="input input--small" type="time" name="start" required
-                                       th:value="${row.slot()} ? ${row.slot().getStartTime()} : ''"
-                                       th:aria-label="'Start time for ' + ${row.exam().getSubjectCode()}">
-                                <button class="button button--small" type="submit"
-                                        th:text="${row.canSet()} ? 'Set' : 'Propose'">Set</button>
-                            </form>
-                            <span class="muted" th:unless="${row.action()}">Not yours to schedule</span>
-                        </td>
                     </tr>
                     </tbody>
                 </table>
             </div>
         </section>
 
-        <section class="panel">
-            <div class="panel__head">
-                <h2 class="panel__title">Proposals awaiting a senior professor</h2>
-                <span class="label"><span class="mono" th:text="${#lists.size(proposals)}">0</span> waiting</span>
-            </div>
-            <div class="panel__body" th:if="${#lists.isEmpty(proposals)}">
-                <p class="muted">Nothing is waiting.</p>
-            </div>
-            <div class="table-wrap" th:unless="${#lists.isEmpty(proposals)}">
-                <table class="table">
-                    <thead>
-                    <tr>
-                        <th>#</th>
-                        <th>Paper</th>
-                        <th>Mode</th>
-                        <th>Proposed</th>
-                        <th>By</th>
-                        <th th:if="${canApprove}">Decision</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                    <tr th:each="entry : ${proposals}">
-                        <td class="mono" th:text="${entry.id()}">1</td>
-                        <td><span class="code" th:text="${entry.timing().subjectCode()}">CS301</span></td>
-                        <td th:text="${entry.timing().mode().label()}">Endsem</td>
-                        <td class="mono" th:text="${entry.timing().date()} + ' ' + ${entry.timing().start()}">2026-12-07 09:00</td>
-                        <td class="mono" th:text="${entry.requestedBy()}">name@thapar.edu</td>
-                        <td th:if="${canApprove}">
-                            <form class="decide" method="post" th:action="@{/timings/{id}/approve(id=${entry.id()})}"
-                                  data-busy="Checking...">
-                                <button class="button button--small" type="submit">Approve</button>
-                            </form>
-                            <form method="post" th:action="@{/timings/{id}/reject(id=${entry.id()})}">
-                                <button class="button button--quiet button--small" type="submit">Reject</button>
-                            </form>
-                        </td>
-                    </tr>
-                    </tbody>
-                </table>
-            </div>
-        </section>
-
-        <section class="panel" th:unless="${#lists.isEmpty(recent)}">
+        <section class="panel panel--violet" th:unless="${#lists.isEmpty(recent)}">
             <div class="panel__head">
                 <h2 class="panel__title">Recent changes</h2>
                 <span class="label">Newest first</span>
@@ -123,28 +95,18 @@
                 <table class="table">
                     <thead>
                     <tr>
-                        <th>#</th>
                         <th>Paper</th>
                         <th>Mode</th>
                         <th>Date and start</th>
-                        <th>Status</th>
-                        <th>Requested by</th>
-                        <th>Decided by</th>
+                        <th>Set by</th>
                     </tr>
                     </thead>
                     <tbody>
                     <tr th:each="entry : ${recent}">
-                        <td class="mono" th:text="${entry.id()}">1</td>
                         <td><span class="code" th:text="${entry.timing().subjectCode()}">CS301</span></td>
                         <td th:text="${entry.timing().mode().label()}">Endsem</td>
                         <td class="mono" th:text="${entry.timing().date()} + ' ' + ${entry.timing().start()}">2026-12-07 09:00</td>
-                        <td>
-                            <span class="badge"
-                                  th:classappend="${entry.status() == 'APPROVED'} ? 'badge--pass' : (${entry.status() == 'PROPOSED'} ? 'badge--wait' : 'badge--fail')"
-                                  th:text="${entry.status() == 'APPROVED'} ? 'In force' : (${entry.status() == 'PROPOSED'} ? 'Proposed' : 'Rejected')">In force</span>
-                        </td>
-                        <td class="mono" th:text="${entry.requestedBy()}">name@thapar.edu</td>
-                        <td class="mono" th:text="${entry.decidedBy()} ?: '—'">boss@thapar.edu</td>
+                        <td class="mono" th:text="${entry.requestedBy()}">boss@thapar.edu</td>
                     </tr>
                     </tbody>
                 </table>

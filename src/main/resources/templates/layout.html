@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+          href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
     <link rel="stylesheet" th:href="@{/css/edsa.css}">
     <!-- Before the first paint, so somebody reading in dark mode never sees a white flash.
          Their saved choice wins; otherwise the system's preference. -->
@@ -40,6 +40,7 @@
         <div class="masthead__end">
             <div class="session" sec:authorize="isAuthenticated()">
                 <span class="session__user mono" sec:authentication="name">coordinator@example.edu</span>
+                <a class="session__logout" th:href="@{/account/password}">Password</a>
                 <form class="session__logout-form" method="post" th:action="@{/logout}">
                     <button class="session__logout" type="submit">Log out</button>
                 </form>
@@ -66,7 +67,7 @@
             <a class="tab" th:classappend="${activeTab == 'room-schedule'} ? 'tab--active'"
                th:href="@{/rooms}">Room schedule</a>
             <a class="tab" th:classappend="${activeTab == 'timings'} ? 'tab--active'"
-               th:href="@{/timings}">Exam timings</a>
+               th:href="@{/timings}" sec:authorize="hasRole('ADMIN')">Exam timings</a>
             <a class="tab" th:classappend="${activeTab == 'workloads'} ? 'tab--active'"
                th:href="@{/workloads}">Workloads</a>
             <a class="tab" th:classappend="${activeTab == 'disruption'} ? 'tab--active'"
@@ -187,6 +188,21 @@
                     button.disabled = false;
                 }
             });
+        });
+
+        // Each cell learns its column's name, so a narrow screen can show rows as labelled cards.
+        Array.prototype.forEach.call(document.querySelectorAll('table.table'), function (table) {
+            var heads = Array.prototype.map.call(table.querySelectorAll('thead th'), function (th) {
+                return th.textContent.trim();
+            });
+            Array.prototype.forEach.call(table.querySelectorAll('tbody tr'), function (row) {
+                Array.prototype.forEach.call(row.children, function (cell, index) {
+                    if (heads[index]) {
+                        cell.setAttribute('data-label', heads[index]);
+                    }
+                });
+            });
+            table.classList.add('table--labelled');
         });
 
         var toggle = document.querySelector('.theme-toggle');

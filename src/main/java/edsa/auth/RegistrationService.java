@@ -16,11 +16,18 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Professors register themselves; an administrator approves or rejects each registration.
  *
- * <p>Nothing is created from the workbook: an imported faculty record only becomes an account
- * when its owner registers and an administrator approves them. Approval links the account to
- * the imported record the registration matches — by the faculty id it claimed, or failing that
- * by its email — so duties, workloads and leave are theirs from the first sign-in. A pending or
- * rejected registration cannot sign in.
+ * <p>Approval does not depend on the workbook: the administrator may approve anybody. An account
+ * is linked to an imported faculty record — so duties, workloads and leave are theirs — only when
+ * the record carries the same email address, at approval or whenever a later import lists it
+ * ({@link #linkImportedRecords}). A claimed faculty id alone never links an account, so somebody
+ * typing a colleague's id gets none of the colleague's duties. Nothing is created from the
+ * workbook: a name in it never becomes an account by itself. A pending or rejected registration
+ * cannot sign in.
+ *
+ * <p>Nothing here proves the registrant owns the address they typed, so approval does not let
+ * them in: the account is only usable once its owner sets the password through the one-time link
+ * the office sends to that address ({@link PasswordLinks}). Somebody registering with a
+ * colleague's email gets nothing.
  */
 @Service
 public class RegistrationService {
@@ -30,6 +37,11 @@ public class RegistrationService {
 
         public boolean hasRecord() {
             return record != null;
+        }
+
+        /** Approval links the account to this record only when it carries the same email address. */
+        public boolean willLink() {
+            return record != null && record.hasEmail() && record.email().equalsIgnoreCase(account.email());
         }
 
         /** Senior for an imported Professor, junior otherwise. The administrator may change it. */
@@ -42,11 +54,14 @@ public class RegistrationService {
     private final UserRepository users;
     private final PasswordEncoder encoder;
     private final ExamDataRepository records;
+    private final PasswordLinks links;
 
-    public RegistrationService(UserRepository users, PasswordEncoder encoder, ExamDataRepository records) {
+    public RegistrationService(UserRepository users, PasswordEncoder encoder, ExamDataRepository records,
+                               PasswordLinks links) {
         this.users = users;
         this.encoder = encoder;
         this.records = records;
+        this.links = links;
     }
 
     /**
@@ -108,30 +123,24 @@ public class RegistrationService {
     }
 
     /**
-     * Approves a registration: links it to its imported faculty record, gives it a role, and
-     * lets it sign in.
+     * Approves a registration, whether or not the workbook lists them: gives it a role, links it
+     * to the imported record with the same email when there is one nobody else holds, and issues
+     * the password link the office sends to the registered address. Until that link is used
+     * nobody can sign in, not even with the password typed when registering.
      *
      * @param role {@link AppUser#SENIOR} or {@link AppUser#PROFESSOR}; anything else means junior
-     * @throws IllegalArgumentException when it is not pending, no imported record matches, or the
-     *                                  record already has an account
+     * @throws IllegalArgumentException when it is unknown or no longer pending
      */
     @Transactional
-    public Request approve(long id, String role) {
+    public PasswordLinks.Issued approve(long id, String role) {
         AppUser account = users.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("There is no registration numbered " + id));
         if (!AppUser.PENDING.equals(account.status())) {
             throw new IllegalArgumentException("That registration has already been decided");
         }
         Request request = describe(account, records.facultyContacts());
-        if (!request.hasRecord()) {
-            throw new IllegalArgumentException("No imported faculty record matches " + account.displayName()
-                    + " (" + account.claimedFacultyId() + "). Import the workbook that lists them first, "
-                    + "or reject the registration.");
-        }
-        String facultyId = request.record().id();
-        if (users.findByFacultyId(facultyId).isPresent()) {
-            throw new IllegalArgumentException("Faculty record " + facultyId + " already has an account");
-        }
+        String facultyId = request.willLink() && users.findByFacultyId(request.record().id()).isEmpty()
+                ? request.record().id() : null;
         String granted = AppUser.SENIOR.equals(role) ? AppUser.SENIOR : AppUser.PROFESSOR;
         try {
             if (!users.approve(id, facultyId, granted)) {
@@ -140,7 +149,33 @@ public class RegistrationService {
         } catch (DuplicateKeyException race) {
             throw new IllegalArgumentException("Faculty record " + facultyId + " already has an account");
         }
-        return request;
+        return links.issue(id);
+    }
+
+    /**
+     * Links approved accounts that have no faculty record to the imported record carrying the same
+     * email, when nobody else holds it. Run after a workbook import, so somebody approved before
+     * the workbook listed them gets their duties once it does.
+     *
+     * @return how many accounts were linked
+     */
+    @Transactional
+    public int linkImportedRecords() {
+        List<FacultyContact> onRecord = records.facultyContacts();
+        int linked = 0;
+        for (AppUser account : users.withStatus(AppUser.APPROVED)) {
+            if (account.isLinkedToFaculty()) {
+                continue;
+            }
+            Optional<FacultyContact> record = onRecord.stream()
+                    .filter(contact -> contact.hasEmail() && contact.email().equalsIgnoreCase(account.email()))
+                    .findFirst();
+            if (record.isPresent() && users.findByFacultyId(record.get().id()).isEmpty()
+                    && users.linkFaculty(account.id(), record.get().id())) {
+                linked++;
+            }
+        }
+        return linked;
     }
 
     /** @throws IllegalArgumentException when it is unknown or no longer pending */
@@ -165,7 +200,7 @@ public class RegistrationService {
                 .orElse(null);
         List<String> mismatches = new ArrayList<>();
         if (record == null) {
-            mismatches.add("No imported faculty record has id " + claimed + " or this email");
+            mismatches.add("Not in the imported faculty records: no duties until a workbook lists this email");
             return new Request(account, null, mismatches);
         }
         if (!record.id().equalsIgnoreCase(claimed)) {
@@ -174,8 +209,11 @@ public class RegistrationService {
         if (!normalised(record.name()).equals(normalised(account.displayName()))) {
             mismatches.add("Name on record: " + record.name());
         }
-        if (record.hasEmail() && !record.email().equalsIgnoreCase(account.email())) {
-            mismatches.add("Email on record: " + record.email());
+        if (!record.hasEmail()) {
+            mismatches.add("The record has no email address, so approving will not link them to it");
+        } else if (!record.email().equalsIgnoreCase(account.email())) {
+            mismatches.add("Email on record: " + record.email() + ". Approving will not link them to "
+                    + record.id());
         }
         if (account.claimedDepartment() != null && record.department() != null
                 && !record.department().equalsIgnoreCase(account.claimedDepartment())) {

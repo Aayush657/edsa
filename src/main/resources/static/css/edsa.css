@@ -39,8 +39,15 @@
     color-scheme: light;
 
     /* Type */
-    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    /* A few accents, one per kind of panel. */
+    --accent-blue: #2563c9;
+    --accent-teal: #0d8a7d;
+    --accent-amber: #b7791f;
+    --accent-rose: #c8416a;
+    --accent-violet: #6b4fd8;
 
     /* Measure and rhythm */
     --shell-width: 1140px;
@@ -73,6 +80,12 @@
     --red-wash: #2c1614;
     --amber-wash: #2a2010;
     --stripe: #222b3a;
+
+    --accent-blue: #6ea2ff;
+    --accent-teal: #3cc6b4;
+    --accent-amber: #f0b44c;
+    --accent-rose: #f07a9b;
+    --accent-violet: #a491ff;
 
     color-scheme: dark;
 }
@@ -416,10 +429,30 @@ a.tab:hover {
     font-size: 14px;
 }
 
-/* The title column absorbs the slack and may wrap; everything else stays on one line. */
+/* Cells wrap rather than widen the table past the page; the title column absorbs the slack.
+   Short tokens - ids, badges, numbers - stay whole, and an address may break anywhere. */
 .table .is-primary {
     width: 100%;
+}
+
+.table .code,
+.table .badge,
+.table td.is-numeric {
+    white-space: nowrap;
+}
+
+.table td.mono,
+.table td > .mono {
+    white-space: nowrap;
+}
+
+.table .nowrap {
+    white-space: nowrap;
+}
+
+.table .cell-note.mono {
     white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .table th {
@@ -440,7 +473,6 @@ a.tab:hover {
     border-bottom: 1px solid var(--line);
     color: var(--ink-700);
     vertical-align: baseline;
-    white-space: nowrap;
 }
 
 .table tr:last-child td {
@@ -1325,9 +1357,9 @@ button.session__logout:hover {
     border-collapse: separate;
     border-spacing: 8px;
     table-layout: fixed;
-    /* Keep the seats their own size and let .table-wrap scroll sideways. Without this the
-       table shrinks to the screen and a name gets squeezed to one letter per line. */
-    min-width: max-content;
+    /* The seats share the panel's width; below tablet width the rows wrap instead (see the
+       "Tables on narrow screens" section), so the map never needs sideways scrolling. */
+    width: calc(100% - 40px);
     margin: 6px 20px 4px;
 }
 
@@ -1349,9 +1381,8 @@ button.session__logout:hover {
 }
 
 .seatgrid__seat {
-    width: 150px;
     min-height: 68px;
-    padding: 10px 12px;
+    padding: 8px 10px;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-sm);
     background: var(--surface);
@@ -1521,4 +1552,210 @@ button.session__logout:hover {
 .points__summary > div {
     display: flex;
     flex-direction: column;
+}
+
+/* ---------- Tables on narrow screens ---------- */
+
+/* Below tablet width each row becomes a card: the header row is hidden and every cell carries
+   its column's name (data-label, set by the script in layout.html), so nothing needs sideways
+   scrolling. Without the script the table stays a table and scrolls inside its panel. */
+@media (max-width: 900px) {
+    .table--labelled thead {
+        display: none;
+    }
+
+    .table--labelled,
+    .table--labelled tbody,
+    .table--labelled tr,
+    .table--labelled td {
+        display: block;
+        width: 100%;
+    }
+
+    .table--labelled tr {
+        padding: 14px 20px;
+        border-bottom: 1px solid var(--line);
+    }
+
+    .table--labelled tr:last-child {
+        border-bottom: none;
+    }
+
+    .table--labelled td,
+    .table--labelled td:first-child,
+    .table--labelled td:last-child {
+        padding: 3px 0;
+        border: none;
+        text-align: left;
+    }
+
+    /* The column's name sits on its own line above the value, so the value has the card's full width. */
+    .table--labelled td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        margin-top: 6px;
+        color: var(--ink-500);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+
+    /* The row's title needs no label: it heads the card. */
+    .table--labelled td.is-primary::before {
+        display: none;
+    }
+
+    .table--labelled td.is-primary {
+        padding-bottom: 6px;
+        font-size: 15px;
+    }
+
+    .table--labelled tbody tr:hover td {
+        background: none;
+    }
+}
+
+/* ---------- Compact forms ---------- */
+
+/* Fields side by side that wrap onto new lines when space runs out. */
+.inline-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    align-items: flex-end;
+}
+
+.inline-form .field {
+    flex: 1 1 12rem;
+    margin: 0;
+}
+
+/* A row's less common actions, folded behind one control. */
+.row-menu > summary {
+    cursor: pointer;
+    color: var(--ink-500);
+    font-size: 14px;
+    list-style: none;
+    white-space: nowrap;
+}
+
+.row-menu > summary::-webkit-details-marker {
+    display: none;
+}
+
+.row-menu > summary::after {
+    content: " \25BE";
+}
+
+.row-menu[open] > summary {
+    color: var(--ink-900);
+}
+
+.row-menu form {
+    margin-top: 8px;
+}
+
+/* A second, quieter line inside a cell: an email under a name, say. */
+.cell-note {
+    display: block;
+    margin-top: 2px;
+    color: var(--ink-500);
+    font-size: 12px;
+    font-weight: 400;
+}
+
+/* The seat map on narrow screens: each row's seats wrap onto as many lines as they need, under
+   the row's name. Every seat still shows its row-seat position. */
+@media (max-width: 900px) {
+    .seatgrid,
+    .seatgrid tbody {
+        display: block;
+        width: auto;
+    }
+
+    .seatgrid thead {
+        display: none;
+    }
+
+    .seatgrid tr {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+        gap: 8px;
+        margin-bottom: 16px;
+    }
+
+    .seatgrid__rowhead {
+        grid-column: 1 / -1;
+        width: auto;
+        text-align: left !important;
+        padding: 0 !important;
+    }
+
+    .seatgrid__seat {
+        display: block;
+    }
+}
+
+/* ---------- Colour and character ---------- */
+
+/* Each panel carries its accent along the top and faintly behind its heading. */
+.panel {
+    border-top: 3px solid var(--panel-accent, var(--line-strong));
+}
+
+.panel__head {
+    background: color-mix(in srgb, var(--panel-accent, transparent) 7%, var(--surface));
+}
+
+.panel--blue { --panel-accent: var(--accent-blue); }
+.panel--teal { --panel-accent: var(--accent-teal); }
+.panel--amber { --panel-accent: var(--accent-amber); }
+.panel--rose { --panel-accent: var(--accent-rose); }
+.panel--violet { --panel-accent: var(--accent-violet); }
+
+/* The four headline figures on Data and Run, one accent each. */
+.stats > .card {
+    border-top: 3px solid var(--accent-blue);
+}
+
+.stats > .card:nth-child(2) { border-top-color: var(--accent-teal); }
+.stats > .card:nth-child(3) { border-top-color: var(--accent-violet); }
+.stats > .card:nth-child(4) { border-top-color: var(--accent-amber); }
+
+/* Labels and column heads in plain sentence case rather than spaced-out capitals. */
+.label,
+.table th {
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.hero__eyebrow {
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    text-transform: none;
+}
+
+/* Data and Run's banner drifts slowly through deep red, green and blue. Dark enough at every
+   point for the white text, and still for anybody who asked for less motion. */
+.hero--live {
+    background-color: rgb(24, 52, 132);
+    background-image: linear-gradient(160deg, rgba(0, 0, 0, 0.38) 0%, rgba(0, 0, 0, 0.12) 60%, rgba(255, 255, 255, 0.04) 100%);
+    animation: hero-rgb 24s ease-in-out infinite;
+}
+
+@keyframes hero-rgb {
+    0%, 100% { background-color: rgb(128, 30, 48); }
+    33% { background-color: rgb(14, 104, 66); }
+    66% { background-color: rgb(24, 52, 140); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hero--live {
+        animation: none;
+    }
 }

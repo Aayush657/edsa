@@ -4,6 +4,7 @@ import edsa.core.CreditRules;
 import edsa.core.DutyPoint;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,7 +26,8 @@ public class DutyPointRepository {
 
     /** One line of the history. */
     public record Entry(long id, String facultyId, String facultyName, BigDecimal points, String kind,
-                        String status, String reason, Long leaveRequestId, LocalDateTime recordedAt) {
+                        String status, String reason, Long leaveRequestId, LocalDateTime recordedAt,
+                        LocalDateTime dutyEnds) {
 
         /** "+1.5", "−1": the amount with a real minus sign. */
         public String signed() {
@@ -34,6 +36,16 @@ public class DutyPointRepository {
 
         public boolean isPending() {
             return "PENDING".equals(status);
+        }
+
+        /** Pending, and its duty is over, so an administrator can say whether it was done. */
+        public boolean canVerifyAt(LocalDateTime now) {
+            return isPending() && (dutyEnds == null || !dutyEnds.isAfter(now));
+        }
+
+        /** "2026-12-10 12:00", or empty for a line that is not a duty. */
+        public String dutyEndsLabel() {
+            return dutyEnds == null ? "" : dutyEnds.toLocalDate() + " " + dutyEnds.toLocalTime();
         }
 
         /** How the kind reads on a page; older rows written before credits have none. */
@@ -77,7 +89,7 @@ public class DutyPointRepository {
     }
 
     private static final String ENTRY_COLUMNS =
-            "id, faculty_id, faculty_name, points, kind, status, reason, leave_request_id, recorded_at";
+            "id, faculty_id, faculty_name, points, kind, status, reason, leave_request_id, recorded_at, duty_ends";
 
     private final JdbcTemplate jdbc;
 
@@ -95,19 +107,25 @@ public class DutyPointRepository {
         int added = 0;
         for (DutyPoint point : points) {
             added += jdbc.update("INSERT INTO duty_point (faculty_id, faculty_name, points, kind, status, duty_key, "
-                            + "reason, leave_request_id) SELECT ?, ?, ?, ?, ?, ?, ?, ? FROM (VALUES (1)) "
+                            + "reason, leave_request_id, duty_ends) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? FROM (VALUES (1)) "
                             + "WHERE NOT EXISTS (SELECT 1 FROM duty_point WHERE faculty_id = ? AND duty_key = ?)",
                     point.facultyId(), point.facultyName(), point.points(), point.kind().name(),
                     point.needsVerification() ? "PENDING" : "VERIFIED", point.dutyKey(), point.reason(),
-                    leaveRequestId, point.facultyId(), point.dutyKey());
+                    leaveRequestId, point.dutyEnds() == null ? null : Timestamp.valueOf(point.dutyEnds()),
+                    point.facultyId(), point.dutyKey());
         }
         return added;
     }
 
-    /** @return false when the row was not waiting for verification */
-    public boolean verify(long entryId, String verifiedBy) {
-        return jdbc.update("UPDATE duty_point SET status = 'VERIFIED', verified_by = ? WHERE id = ? AND status = 'PENDING'",
-                verifiedBy, entryId) == 1;
+    /** @return false when the row was not waiting for verification, or its duty is not over by {@code now} */
+    public boolean verify(long entryId, String verifiedBy, LocalDateTime now) {
+        return jdbc.update("UPDATE duty_point SET status = 'VERIFIED', verified_by = ? WHERE id = ? AND status = 'PENDING' "
+                + "AND (duty_ends IS NULL OR duty_ends <= ?)", verifiedBy, entryId, Timestamp.valueOf(now)) == 1;
+    }
+
+    public Optional<Entry> entry(long id) {
+        return jdbc.query("SELECT " + ENTRY_COLUMNS + " FROM duty_point WHERE id = ?", (rs, row) -> entry(rs), id)
+                .stream().findFirst();
     }
 
     /** Totals per faculty id, for everybody who has a line on the ledger. */
@@ -149,7 +167,8 @@ public class DutyPointRepository {
     private static Entry entry(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new Entry(rs.getLong("id"), rs.getString("faculty_id"), rs.getString("faculty_name"),
                 rs.getBigDecimal("points"), rs.getString("kind"), rs.getString("status"), rs.getString("reason"),
-                rs.getObject("leave_request_id", Long.class), rs.getTimestamp("recorded_at").toLocalDateTime());
+                rs.getObject("leave_request_id", Long.class), rs.getTimestamp("recorded_at").toLocalDateTime(),
+                rs.getTimestamp("duty_ends") == null ? null : rs.getTimestamp("duty_ends").toLocalDateTime());
     }
 
     // ---- Redemptions ----

@@ -31,7 +31,7 @@
 <!-- Outside the block below on purpose. Recorded absences live in the database and outlive a
      restart, so they must be reviewable whether or not a plan happens to be loaded — otherwise
      a pending request would be invisible until somebody re-imported the session. -->
-        <section class="panel" th:if="${!#lists.isEmpty(requests)}">
+        <section class="panel panel--amber" th:if="${!#lists.isEmpty(requests)}">
             <div class="panel__head">
                 <h2 class="panel__title">Leave requests</h2>
                 <span class="label">
@@ -45,7 +45,6 @@
                         <th>Invigilator</th>
                         <th>Away</th>
                         <th>Recorded</th>
-                        <th>Confirm by</th>
                         <th>Status</th>
                         <th>Outcome</th>
                         <th sec:authorize="hasRole('ADMIN')"></th>
@@ -60,10 +59,11 @@
                                th:text="${request.reason()}">Reported sick</p>
                         </td>
                         <td class="mono" th:text="${request.window().describe()}">2026-11-16 09:00–12:00</td>
-                        <td class="mono" th:text="${#temporals.format(request.requestedAt(), 'yyyy-MM-dd HH:mm')}">
-                            2026-11-15 18:20</td>
-                        <td class="mono" th:text="${#temporals.format(request.confirmBy(), 'yyyy-MM-dd HH:mm')}">
-                            2026-11-16 18:20</td>
+                        <td class="mono">
+                            <span th:text="${#temporals.format(request.requestedAt(), 'yyyy-MM-dd HH:mm')}">2026-11-15 18:20</span>
+                            <span class="cell-note"
+                                  th:text="'confirm by ' + ${#temporals.format(request.confirmBy(), 'yyyy-MM-dd HH:mm')}">confirm by 2026-11-16 18:20</span>
+                        </td>
                         <td>
                             <span class="badge"
                                   th:classappend="${request.status().name() == 'REJECTED'} ? 'badge--fail'
@@ -96,7 +96,7 @@
 
         <div th:if="${hasPlan}">
 
-            <section class="panel panel--narrow">
+            <section class="panel panel--narrow panel--rose">
                 <div class="panel__head">
                     <h2 class="panel__title">Report an absence</h2>
                     <span class="label">Pending until confirmed</span>
@@ -173,7 +173,8 @@
                 </div>
             </section>
 
-            <section class="panel" th:if="${repair}">
+            <th:block th:if="${canRecordForOthers}">
+            <section class="panel panel--teal" th:each="change : ${changes}" th:with="repair=${change.repair()}">
                 <div class="panel__head">
                     <h2 class="panel__title">What changed</h2>
                     <span class="badge"
@@ -182,9 +183,7 @@
                 </div>
                 <div class="panel__body">
                     <p class="muted">
-                        <strong th:text="${repair.absent().getName()}">Dr Name</strong>
-                        <span class="code" th:text="${repair.absent().getId()}">F01</span>
-                        was confirmed absent ·
+                        <span th:text="${change.headline()}">Dr Name (F01) was confirmed absent</span> ·
                         <span class="mono" th:text="${#lists.size(repair.changes())}">2</span>
                         <span th:text="${#lists.size(repair.changes()) == 1} ? 'duty' : 'duties'">duties</span>
                         reassigned
@@ -207,16 +206,16 @@
                         </tr>
                         </thead>
                         <tbody>
-                        <tr th:each="change : ${repair.changes()}">
-                            <td class="mono" th:text="${change.slot().getDate()}">2026-11-16</td>
+                        <tr th:each="moved : ${repair.changes()}">
+                            <td class="mono" th:text="${moved.slot().getDate()}">2026-11-16</td>
                             <td class="mono"
-                                th:text="${change.slot().getStartTime()} + '–' + ${change.slot().getEndTime()}">09:00–11:00</td>
-                            <td><span class="code" th:text="${change.slot().getPaperCode()}">CS301</span></td>
-                            <td><span class="code" th:text="${change.roomId()}">LH-01</span></td>
-                            <td class="was" th:text="${change.from().getName()}">Dr Away</td>
+                                th:text="${moved.slot().getStartTime()} + '–' + ${moved.slot().getEndTime()}">09:00–11:00</td>
+                            <td><span class="code" th:text="${moved.slot().getPaperCode()}">CS301</span></td>
+                            <td><span class="code" th:text="${moved.roomId()}">LH-01</span></td>
+                            <td class="was" th:text="${moved.from().getName()}">Dr Away</td>
                             <td class="is-primary">
-                                <span th:text="${change.to().getName()}">Dr Cover</span>
-                                <span class="code" th:text="${change.to().getId()}">F07</span>
+                                <span th:text="${moved.to().getName()}">Dr Cover</span>
+                                <span class="code" th:text="${moved.to().getId()}">F07</span>
                             </td>
                         </tr>
                         </tbody>
@@ -224,18 +223,19 @@
                 </div>
             </section>
 
-            <section class="panel" th:unless="${repair}">
+            <section class="panel panel--teal" th:if="${#lists.isEmpty(changes)}">
                 <div class="panel__head">
                     <h2 class="panel__title">What changed</h2>
                     <span class="label">Nothing yet</span>
                 </div>
                 <div class="panel__body">
                     <p class="muted">
-                        Record an absence above. Once an administrator confirms it, the rooms it affects,
-                        and who takes each one, will be listed here.
+                        Once an absence is confirmed, the rooms it affects, and
+                        who takes each one, are listed here, newest first, until the plan is computed again.
                     </p>
                 </div>
             </section>
+            </th:block>
 
         </div>
 

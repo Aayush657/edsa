@@ -1,5 +1,6 @@
 package edsa.web;
 
+import edsa.auth.RegistrationService;
 import edsa.core.ExamData;
 import edsa.core.ExamMode;
 import edsa.core.InvalidInputException;
@@ -50,12 +51,15 @@ public class DataAndRunController {
     private final Workspace workspace;
     private final WorkbookImportService workbooks;
     private final ExamDataRepository repository;
+    private final RegistrationService registrations;
     private final CsvReader reader = new CsvReader();
 
-    public DataAndRunController(Workspace workspace, WorkbookImportService workbooks, ExamDataRepository repository) {
+    public DataAndRunController(Workspace workspace, WorkbookImportService workbooks, ExamDataRepository repository,
+                                RegistrationService registrations) {
         this.workspace = workspace;
         this.workbooks = workbooks;
         this.repository = repository;
+        this.registrations = registrations;
     }
 
     @GetMapping("/")
@@ -122,6 +126,8 @@ public class DataAndRunController {
         flash.addFlashAttribute("report", report);
         if (report.successful()) {
             workspace.setData(repository.load(), workbook.getOriginalFilename());
+            // Accounts approved before this workbook listed them get their duties now.
+            registrations.linkImportedRecords();
         }
         return "redirect:/";
     }

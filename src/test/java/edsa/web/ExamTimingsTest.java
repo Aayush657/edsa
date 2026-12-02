@@ -39,9 +39,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * Exam timings: junior faculty set their own department's quizzes and propose Midsem and Endsem
- * timings, senior faculty approve and set them, and the engine refuses any time that clashes.
- * Every rule is enforced on the server, whatever the page shows.
+ * Exam timings: only the examination office changes a paper's date and start, and the engine
+ * refuses any time that clashes. Faculty, senior or junior, cannot change them.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -113,62 +112,20 @@ class ExamTimingsTest {
         return workspace.result().plan().slot(examId);
     }
 
-    private Viewers.Viewer junior() {
-        return new Viewers.Viewer(JUNIOR, false, false, "F09");
-    }
-
-    private Viewers.Viewer senior() {
-        return new Viewers.Viewer(SENIOR, false, true, "F01");
-    }
+    private static final String BOSS = "boss@thapar.edu";
 
     @Test
-    void aJuniorSetsTheirOwnDepartmentsQuizDirectly() {
-        workspace.setMode(ExamMode.QUIZ);
-
-        timings.submit(junior(), "E1", DAY.plusDays(1), LocalTime.of(10, 0));
-
-        assertEquals(DAY.plusDays(1), slot("E1").getDate());
-        assertEquals(LocalTime.of(10, 0), slot("E1").getStartTime());
-    }
-
-    @Test
-    void aJuniorOnlyProposesAnEndsemTimingAndNothingMovesUntilASeniorApproves() {
-        String outcome = timings.submit(junior(), "E1", DAY.plusDays(1), LocalTime.of(9, 0));
-
-        assertTrue(outcome.startsWith("Proposed"), outcome);
-        assertEquals(DAY, slot("E1").getDate(), "a proposal changes nothing");
-        long id = repository.proposals().get(0).id();
-        assertThrows(IllegalArgumentException.class, () -> timings.approve(id, junior()),
-                "a junior cannot approve, even their own proposal");
-
-        timings.approve(id, senior());
-
-        assertEquals(DAY.plusDays(1), slot("E1").getDate());
-    }
-
-    @Test
-    void aSeniorSetsAnEndsemTimingDirectly() {
-        timings.submit(senior(), "E2", DAY.plusDays(2), LocalTime.of(9, 30));
+    void anAdministratorSetsAPapersDateAndStart() {
+        timings.set(BOSS, "E2", DAY.plusDays(2), LocalTime.of(9, 30));
 
         assertEquals(DAY.plusDays(2), slot("E2").getDate());
         assertEquals(LocalTime.of(9, 30), slot("E2").getStartTime());
     }
 
     @Test
-    void aJuniorCannotScheduleAnotherDepartmentsPaper() {
-        Viewers.Viewer ece = new Viewers.Viewer("ece@thapar.edu", false, false, "F10");
-        workspace.setMode(ExamMode.QUIZ);
-
-        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> timings.submit(ece, "E1", DAY, LocalTime.of(11, 0)));
-
-        assertTrue(refused.getMessage().contains("own department"), refused.getMessage());
-    }
-
-    @Test
     void aTimeThatMakesAStudentSitTwoPapersAtOnceIsRefusedWithTheReason() {
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> timings.submit(senior(), "E2", DAY, LocalTime.of(10, 0)));
+                () -> timings.set(BOSS, "E2", DAY, LocalTime.of(10, 0)));
 
         assertTrue(refused.getMessage().startsWith("That time is not available"), refused.getMessage());
         assertTrue(refused.getMessage().contains("already sitting another paper"), refused.getMessage());
@@ -179,75 +136,61 @@ class ExamTimingsTest {
     @Test
     void aTimeOutsideTheExamHallsHoursIsRefused() {
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> timings.submit(senior(), "E2", DAY.plusDays(1), LocalTime.of(17, 0)));
+                () -> timings.set(BOSS, "E2", DAY.plusDays(1), LocalTime.of(17, 0)));
 
         assertTrue(refused.getMessage().contains("not available"), refused.getMessage());
     }
 
     @Test
-    void aProposalThatNoLongerFitsCannotBeApproved() {
-        timings.submit(junior(), "E1", DAY.plusDays(1), LocalTime.of(9, 0));   // free when proposed
-        long id = repository.proposals().get(0).id();
-        timings.submit(senior(), "E2", DAY.plusDays(1), LocalTime.of(9, 0));    // then taken by E2
+    void eachModeKeepsItsOwnTimetable() {
+        timings.set(BOSS, "E2", DAY.plusDays(2), LocalTime.of(9, 30));
 
-        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> timings.approve(id, senior()));
+        workspace.setMode(ExamMode.QUIZ);
 
-        assertTrue(refused.getMessage().contains("not available"), refused.getMessage());
+        assertEquals(DAY, slot("E2").getDate(), "the Endsem change does not move the quiz");
     }
 
     @Test
-    void theApprovedTimingStillAppliesAfterTheSessionIsReplanned() {
-        timings.submit(senior(), "E2", DAY.plusDays(2), LocalTime.of(9, 30));
+    void theTimingStillAppliesAfterTheSessionIsReplanned() {
+        timings.set(BOSS, "E2", DAY.plusDays(2), LocalTime.of(9, 30));
 
         workspace.compute();
 
         assertEquals(DAY.plusDays(2), slot("E2").getDate());
     }
 
-    // Enforced on the server, not just hidden in the page
+    // Only the examination office, enforced on the server
 
     @Test
-    void aJuniorCannotApproveOrRejectAProposalThroughTheWeb() throws Exception {
-        timings.submit(junior(), "E1", DAY.plusDays(1), LocalTime.of(9, 0));
-        long id = repository.proposals().get(0).id();
-
-        mvc.perform(post("/timings/" + id + "/approve").with(csrf()).with(user(JUNIOR).roles("PROFESSOR")))
-                .andExpect(status().isForbidden());
-        mvc.perform(post("/timings/" + id + "/reject").with(csrf()).with(user(JUNIOR).roles("PROFESSOR")))
-                .andExpect(status().isForbidden());
-        assertEquals(1, repository.proposals().size());
-    }
-
-    @Test
-    void anAdministratorCanApproveThroughTheWeb() throws Exception {
-        timings.submit(junior(), "E1", DAY.plusDays(1), LocalTime.of(9, 0));
-        long id = repository.proposals().get(0).id();
-
-        mvc.perform(post("/timings/" + id + "/approve").with(csrf()).with(user("boss@thapar.edu").roles("ADMIN")))
-                .andExpect(flash().attributeExists("notice"));
+    void anAdministratorSetsATimeThroughThePage() throws Exception {
+        mvc.perform(get("/timings").with(user(BOSS).roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Change a paper")));
+        mvc.perform(post("/timings").with(csrf()).with(user(BOSS).roles("ADMIN"))
+                        .param("examId", "E1").param("date", DAY.plusDays(1).toString()).param("start", "09:00"))
+                .andExpect(flash().attribute("notice", containsString("Scheduled")));
 
         assertEquals(DAY.plusDays(1), slot("E1").getDate());
     }
 
     @Test
-    void aJuniorPostingAnEndsemTimeDirectlyGetsAProposalNotAChange() throws Exception {
-        mvc.perform(post("/timings").with(csrf()).with(user(JUNIOR).roles("PROFESSOR"))
-                        .param("examId", "E1").param("date", DAY.plusDays(1).toString()).param("start", "09:00"))
-                .andExpect(flash().attribute("notice", containsString("Proposed")));
+    void neitherSeniorNorJuniorFacultyCanChangeATime() throws Exception {
+        for (var who : List.of(user(JUNIOR).roles("PROFESSOR"), user(SENIOR).roles("SENIOR"))) {
+            mvc.perform(get("/timings").with(who)).andExpect(status().isForbidden());
+            mvc.perform(post("/timings").with(csrf()).with(who)
+                            .param("examId", "E1").param("date", DAY.plusDays(1).toString()).param("start", "09:00"))
+                    .andExpect(status().isForbidden());
+        }
 
         assertEquals(DAY, slot("E1").getDate());
+        assertTrue(repository.recent(10).isEmpty(), "nothing was stored");
     }
 
     @Test
-    void thePageOffersAJuniorOnlyTheirOwnPapersAndNoApproveButtons() throws Exception {
-        timings.submit(junior(), "E1", DAY.plusDays(1), LocalTime.of(9, 0));
-
-        mvc.perform(get("/timings").with(user("ece@thapar.edu").roles("PROFESSOR")))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("Not yours to schedule")))
-                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("/approve"))));
-        mvc.perform(get("/timings").with(user(SENIOR).roles("SENIOR")))
-                .andExpect(content().string(containsString("/approve")));
+    void facultyAreNotShownTheExamTimingsTab() throws Exception {
+        mvc.perform(get("/").with(user(SENIOR).roles("SENIOR")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("href=\"/timings\""))));
+        mvc.perform(get("/").with(user(BOSS).roles("ADMIN")))
+                .andExpect(content().string(containsString("href=\"/timings\"")));
     }
 }

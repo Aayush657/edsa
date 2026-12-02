@@ -143,13 +143,14 @@ class DataAuthorizationTest {
     void aProfessorSeesThePagesButNotTheAdministrativeExports() throws Exception {
         mvc.perform(get("/")).andExpect(status().isOk());
         mvc.perform(get("/rooms")).andExpect(status().isOk());
-        mvc.perform(get("/timings")).andExpect(status().isOk());
         mvc.perform(get("/workloads")).andExpect(status().isOk());
         mvc.perform(get("/disruption")).andExpect(status().isOk());
         mvc.perform(get("/import-template.xlsx")).andExpect(status().isOk());
         // Every student's seat and every colleague's duties and credits: the office's alone.
         mvc.perform(get("/exam-plan.xlsx")).andExpect(status().isForbidden());
         mvc.perform(get("/seating-plan.csv")).andExpect(status().isForbidden());
+        // Exam dates and times are the office's to change.
+        mvc.perform(get("/timings")).andExpect(status().isForbidden());
     }
 
     @Test

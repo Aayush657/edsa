@@ -5,9 +5,7 @@ import edsa.core.ExamData;
 import edsa.core.ExamMode;
 import edsa.core.ExamPlanner;
 import edsa.core.ExamTiming;
-import edsa.core.Faculty;
 import edsa.core.PlanningResult;
-import edsa.core.TimingPolicy;
 import edsa.data.ExamTimingRepository;
 
 import java.time.LocalDate;
@@ -19,12 +17,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Choosing exam dates and times, and approving what junior faculty propose.
+ * Changing an exam's date and start time. Only the examination office does this (the controller
+ * is administrators only).
  *
- * <p>Who may set and who may only propose is {@link TimingPolicy}. Whether a time is free is
- * answered by the real engine: the session is planned again with the timing applied, and
- * anything that newly fails — a student sitting two papers, no room free, too few invigilators
- * — is the reason the time is refused. Nothing here reimplements clash detection.
+ * <p>Whether a time is free is answered by the real engine: the session is planned again with the
+ * timing applied, and anything that newly fails — a student sitting two papers, no room free, too
+ * few invigilators — is the reason the time is refused. Nothing here reimplements clash detection.
  */
 @Component
 public class TimingWorkflow {
@@ -39,24 +37,14 @@ public class TimingWorkflow {
         this.timings = timings;
     }
 
-    /** What the signed-in person may do with this paper under the current mode, or null for nothing. */
-    public TimingPolicy.Action allowed(Viewers.Viewer viewer, Exam exam) {
-        try {
-            return TimingPolicy.actionFor(viewer.seniorOrAdmin(), ownDepartment(viewer),
-                    workspace.data().departmentOf(exam.getId()), workspace.mode());
-        } catch (IllegalArgumentException refused) {
-            return null;
-        }
-    }
-
     /**
-     * Sets or proposes a paper's date and start time under the current mode.
+     * Sets a paper's date and start time under the current mode and plans the session again.
      *
      * @return what happened, for the page
-     * @throws IllegalArgumentException with the reason when it is not allowed or the time is not free
+     * @throws IllegalArgumentException with the reason when the time is not free or the input is incomplete
      */
     @Transactional
-    public String submit(Viewers.Viewer viewer, String examId, LocalDate date, LocalTime start) {
+    public String set(String administrator, String examId, LocalDate date, LocalTime start) {
         if (!workspace.hasData()) {
             throw new IllegalArgumentException("Load the session's data first");
         }
@@ -68,53 +56,12 @@ public class TimingWorkflow {
             throw new IllegalArgumentException("Choose both a date and a start time");
         }
         ExamMode mode = workspace.mode();
-        TimingPolicy.Action action = TimingPolicy.actionFor(viewer.seniorOrAdmin(), ownDepartment(viewer),
-                workspace.data().departmentOf(examId), mode);
         ExamTiming timing = new ExamTiming(examId, exam.getSubjectCode(), mode, date, start);
         requireFree(timing);
-
-        String when = exam.getSubjectCode() + " " + mode.label() + " on " + date + " at " + start;
-        if (action == TimingPolicy.Action.PROPOSE) {
-            long id = timings.propose(timing, viewer.email(), null);
-            return "Proposed " + when + " (#" + id + "). It changes nothing until a senior professor approves it.";
-        }
-        timings.setInForce(timing, viewer.email(), null);
+        timings.setInForce(timing, administrator);
         workspace.compute();
-        return "Scheduled " + when + ". The timetable, seating and duties have been replanned.";
-    }
-
-    /** A senior professor or an administrator approves a proposal; the time must still be free. */
-    @Transactional
-    public String approve(long id, Viewers.Viewer viewer) {
-        ExamTimingRepository.Entry entry = proposal(id);
-        if (!viewer.seniorOrAdmin()) {
-            throw new IllegalArgumentException("Only senior faculty or an administrator can approve a timing");
-        }
-        if (workspace.hasData()) {
-            requireFree(entry.timing());
-        }
-        if (!timings.decide(id, true, viewer.email(), null)) {
-            throw new IllegalArgumentException("That proposal has already been decided");
-        }
-        if (workspace.hasData() && entry.timing().mode() == workspace.mode()) {
-            workspace.compute();
-        }
-        return "Approved " + entry.timing().subjectCode() + " " + entry.timing().mode().label() + " on "
-                + entry.timing().date() + " at " + entry.timing().start() + ".";
-    }
-
-    public void reject(long id, Viewers.Viewer viewer) {
-        proposal(id);
-        if (!viewer.seniorOrAdmin()) {
-            throw new IllegalArgumentException("Only senior faculty or an administrator can reject a timing");
-        }
-        if (!timings.decide(id, false, viewer.email(), "Rejected; the timetable was not changed.")) {
-            throw new IllegalArgumentException("That proposal has already been decided");
-        }
-    }
-
-    public List<ExamTimingRepository.Entry> proposals() {
-        return timings.proposals();
+        return "Scheduled " + exam.getSubjectCode() + " " + mode.label() + " on " + date + " at " + start
+                + ". The timetable, seating and duties have been replanned.";
     }
 
     public List<ExamTimingRepository.Entry> recent() {
@@ -137,22 +84,5 @@ public class TimingWorkflow {
                     newlyWrong.subList(0, Math.min(3, newlyWrong.size())))
                     + (newlyWrong.size() > 3 ? " (and " + (newlyWrong.size() - 3) + " more)" : ""));
         }
-    }
-
-    private ExamTimingRepository.Entry proposal(long id) {
-        ExamTimingRepository.Entry entry = timings.find(id)
-                .orElseThrow(() -> new IllegalArgumentException("There is no timing proposal numbered " + id));
-        if (!entry.isProposed()) {
-            throw new IllegalArgumentException("That proposal has already been decided");
-        }
-        return entry;
-    }
-
-    private String ownDepartment(Viewers.Viewer viewer) {
-        if (!viewer.hasFacultyRecord() || !workspace.hasData()) {
-            return null;
-        }
-        Faculty member = workspace.data().facultyMember(viewer.facultyId());
-        return member == null ? null : member.getDepartment();
     }
 }

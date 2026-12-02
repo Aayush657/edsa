@@ -128,6 +128,8 @@ ALTER TABLE duty_point ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFA
 ALTER TABLE duty_point ADD COLUMN IF NOT EXISTS duty_key VARCHAR(200);
 ALTER TABLE duty_point ADD COLUMN IF NOT EXISTS verified_by VARCHAR(254);
 ALTER TABLE duty_point ADD CONSTRAINT IF NOT EXISTS uq_duty_point_duty UNIQUE (faculty_id, duty_key);
+-- When the duty is over: a reward cannot be verified before the duty has been done.
+ALTER TABLE duty_point ADD COLUMN IF NOT EXISTS duty_ends TIMESTAMP;
 
 -- A request to turn verified credits into one leave credit. Approval records the redemption in
 -- the ledger; it grants no institutional leave, which stays with the administrator and policy.
@@ -142,26 +144,9 @@ CREATE TABLE IF NOT EXISTS credit_redemption (
     decided_at   TIMESTAMP
 );
 
--- A duty its holder offers to a colleague. A volunteer takes it, an administrator approves the
--- handover, and the volunteer's extra duty earns the voluntary credit once verified.
-CREATE TABLE IF NOT EXISTS duty_offer (
-    id              IDENTITY PRIMARY KEY,
-    slot_id         VARCHAR(40)  NOT NULL,
-    room_id         VARCHAR(40)  NOT NULL,
-    duty            VARCHAR(200) NOT NULL,
-    from_faculty_id VARCHAR(40)  NOT NULL,
-    from_name       VARCHAR(120) NOT NULL,
-    to_faculty_id   VARCHAR(40),
-    to_name         VARCHAR(120),
-    status          VARCHAR(20)  NOT NULL DEFAULT 'OPEN',
-    created_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    decided_by      VARCHAR(254),
-    decided_at      TIMESTAMP
-);
-
--- Exam dates and start times chosen through the Exam timings page, one timetable per mode. An
--- APPROVED row is in force (the latest one per exam and mode wins); a PROPOSED one waits for a
--- senior professor or an administrator; a REJECTED one changed nothing. subject_code guards
+-- Exam dates and start times the examination office set on the Exam timings page, one timetable
+-- per mode. An APPROVED row is in force (the latest one per exam and mode wins); PROPOSED and
+-- REJECTED rows date from when faculty could suggest times and are ignored. subject_code guards
 -- against a later workbook that reuses an exam id for a different paper.
 CREATE TABLE IF NOT EXISTS exam_timing (
     id           IDENTITY PRIMARY KEY,
